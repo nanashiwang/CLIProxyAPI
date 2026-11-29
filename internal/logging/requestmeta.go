@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type endpointKey struct{}
@@ -30,8 +31,9 @@ type responseStatusHolder struct {
 }
 
 type responseHeadersHolder struct {
-	mu      sync.RWMutex
-	headers http.Header
+	startedAt time.Time
+	mu        sync.RWMutex
+	headers   http.Header
 }
 
 func WithEndpoint(ctx context.Context, endpoint string) context.Context {
@@ -98,7 +100,17 @@ func WithFreshResponseHeadersHolder(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return context.WithValue(ctx, responseHeadersKey{}, &responseHeadersHolder{})
+	return context.WithValue(ctx, responseHeadersKey{}, &responseHeadersHolder{startedAt: time.Now()})
+}
+
+// ResponseAttemptStartedAt returns the conservative observation time for an isolated attempt.
+func ResponseAttemptStartedAt(ctx context.Context) time.Time {
+	if ctx != nil {
+		if holder, _ := ctx.Value(responseHeadersKey{}).(*responseHeadersHolder); holder != nil {
+			return holder.startedAt
+		}
+	}
+	return time.Time{}
 }
 
 func SetResponseStatus(ctx context.Context, status int) {

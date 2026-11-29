@@ -899,6 +899,11 @@ func (m *Manager) availableAuthsForRouteModelForRequest(ctx context.Context, aut
 	}
 
 	if len(availableByPriority) == 0 {
+		var counts claudeExclusionCounts
+		for _, a := range auths {
+			counts.add(a, now)
+		}
+		counts.log(ctx, routeModel)
 		lastCandidateErr := latestCandidateErrorForModel(auths, func(candidate *Auth) string {
 			return m.selectionModelForAuth(candidate, routeModel)
 		})

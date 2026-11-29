@@ -1669,6 +1669,7 @@ func (m *Manager) MarkResult(ctx context.Context, result Result) {
 	var authSnapshot *Auth
 	cooldownStateChanged := false
 	scheduleUnauthorizedRefresh := false
+	quotaWindowsUpdated := false
 	now := time.Now()
 	// A 401 condemns the access token, except one a -and-cooldown rule matched: that only cools the credential.
 	rejectsToken := !result.Success && (result.Error == nil || result.Error.Code != ErrorCodeForceCooldown) && !shouldSkipCredentialCooldown(result.Error) && (statusCodeFromResult(result.Error) == http.StatusUnauthorized || isUnauthorizedError(result.Error))
@@ -2357,6 +2358,9 @@ func (m *Manager) MarkResult(ctx context.Context, result Result) {
 
 		if !result.SkipQuotaObservation {
 			auth.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
+			if result.Success && strings.EqualFold(result.Provider, "claude") && result.RegistrationEpoch == auth.RegistrationEpoch && result.AccessToken != "" && result.AccessToken == authAccessToken(auth) {
+				quotaWindowsUpdated = m.observeClaudeGenerationQuotaLocked(auth, responseHeaders, internallogging.ResponseAttemptStartedAt(ctx), now)
+			}
 			if modelState != nil {
 				modelState.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
 			}
@@ -2372,7 +2376,7 @@ func (m *Manager) MarkResult(ctx context.Context, result Result) {
 	m.mu.Unlock()
 	releaseMutation()
 	if m.scheduler != nil && authSnapshot != nil {
-		credentialScopedResult := result.CredentialScope || scheduleUnauthorizedRefresh
+		credentialScopedResult := result.CredentialScope || scheduleUnauthorizedRefresh || quotaWindowsUpdated
 		var targetModels []string
 		if !credentialScopedResult && modelKey != "" {
 			targetModels = append(targetModels, modelKey)
@@ -3589,6 +3593,18 @@ func isTerminalRefreshGrantMessage(message string) bool {
 	return false
 }
 
+func isClaudeAccountHold(auth *Auth, err error) bool {
+	if auth == nil || !strings.EqualFold(auth.Provider, "claude") {
+		return false
+	}
+	var hold interface{ ClaudeAccountOnHold() bool }
+	if errors.As(err, &hold) {
+		return hold.ClaudeAccountOnHold()
+	}
+	var stored *Error
+	return errors.As(err, &stored) && stored != nil && stored.Code == "account_on_hold"
+}
+
 func isTerminalRefreshError(auth *Auth, err error) bool {
 	if err == nil || codex.IsRefreshPreSendError(err) {
 		return false
@@ -3605,7 +3621,7 @@ func isTerminalRefreshError(auth *Auth, err error) bool {
 	if errors.As(err, &authErr) && authErr != nil && isTerminalRefreshGrantMessage(authErr.Code) {
 		return true
 	}
-	if isUnauthorizedError(err) || isTerminalRefreshGrantMessage(err.Error()) {
+	if isUnauthorizedError(err) || isTerminalRefreshGrantMessage(err.Error()) || isClaudeAccountHold(auth, err) {
 		return true
 	}
 	if auth != nil && strings.EqualFold(strings.TrimSpace(auth.Provider), "codex") && isInvalidGrantError(err) {
@@ -3656,6 +3672,9 @@ func sanitizeRenewalError(auth *Auth, err error) *Error {
 		} else if siwcErr != nil && isTerminalRefreshError(auth, siwcErr) {
 			err = siwcErr
 		}
+	}
+	if isClaudeAccountHold(auth, err) {
+		return &Error{Code: "account_on_hold", Message: "Claude account on hold", HTTPStatus: http.StatusBadRequest}
 	}
 	raw := err.Error()
 	statusCode := statusCodeFromError(err)

@@ -122,7 +122,9 @@ func (m *Manager) applyProviderQuotaRefresh(base *Auth, windows []CodexQuotaWind
 		found := false
 		for i := range s.Windows {
 			if s.Windows[i].Name == w.Name {
-				s.Windows[i] = quotaWindowHistory(s.Windows[i], w)
+				if !s.Windows[i].ObservedAt.After(started) {
+					s.Windows[i] = quotaWindowHistory(s.Windows[i], w)
+				}
 				found = true
 				break
 			}

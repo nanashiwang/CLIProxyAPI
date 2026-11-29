@@ -629,3 +629,25 @@ func TestUpdateTokenStoragePreservesAccountWhenRefreshOmitsIt(t *testing.T) {
 		t.Fatalf("organization = %q/%q, want preserved", storage.OrganizationUUID, storage.OrganizationName)
 	}
 }
+
+func TestRefreshTokensClassifiesExplicitHoldOnly(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		hold bool
+	}{
+		{`{"error":"invalid_grant","error_description":"account_on_hold"}`, true},
+		{`{"error":"invalid_grant","error_description":"Bad Request"}`, false},
+		{`{"error":"server_error","error_description":"account_on_hold"}`, false},
+	} {
+		svc := &ClaudeAuth{httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			resp := jsonResponse(req, tc.body)
+			resp.StatusCode = http.StatusBadRequest
+			return resp, nil
+		})}}
+		_, err := svc.RefreshTokensWithRetry(context.Background(), "fixture", 3)
+		var reason interface{ ClaudeAccountOnHold() bool }
+		if err == nil || !errors.As(err, &reason) || reason.ClaudeAccountOnHold() != tc.hold {
+			t.Fatalf("unexpected hold classification: %v", err)
+		}
+	}
+}

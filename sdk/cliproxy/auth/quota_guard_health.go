@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"math"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
@@ -16,14 +18,15 @@ const (
 
 // QuotaGuardStatus is sanitized runtime health, not an upstream error cooldown.
 type QuotaGuardStatus struct {
-	State         string    `json:"state"`
-	Failure       string    `json:"failure,omitempty"`
-	HTTPStatus    int       `json:"http_status,omitempty"`
-	NextCheckAt   time.Time `json:"next_check_at,omitempty"`
-	LastFailureAt time.Time `json:"-"`
-	LastAttemptAt time.Time `json:"last_attempt_at,omitempty"`
-	LastSuccessAt time.Time `json:"last_success_at,omitempty"`
-	ValidUntil    time.Time `json:"valid_until,omitempty"`
+	verifiedBeforeThrottle bool
+	State                  string    `json:"state"`
+	Failure                string    `json:"failure,omitempty"`
+	HTTPStatus             int       `json:"http_status,omitempty"`
+	NextCheckAt            time.Time `json:"next_check_at,omitempty"`
+	LastFailureAt          time.Time `json:"-"`
+	LastAttemptAt          time.Time `json:"last_attempt_at,omitempty"`
+	LastSuccessAt          time.Time `json:"last_success_at,omitempty"`
+	ValidUntil             time.Time `json:"valid_until,omitempty"`
 }
 
 func quotaGuardSnapshot(a *Auth) *CodexQuotaSnapshot {
@@ -127,6 +130,13 @@ func quotaGuardDue(a *Auth, policy config.CodexQuotaGuard, jitter bool) time.Tim
 			}
 		}
 	}
+	// Generation headers can refresh known windows but cannot discover new scoped limits.
+	if strings.EqualFold(a.Provider, "claude") && a.QuotaGuard != nil && !a.QuotaGuard.LastSuccessAt.IsZero() {
+		fullCheck := a.QuotaGuard.LastSuccessAt.Add(quotaGuardMaxInterval)
+		if due.After(fullCheck) {
+			return fullCheck
+		}
+	}
 	return due
 }
 
@@ -155,7 +165,7 @@ func (m *Manager) quotaGuardHealthBlocked(a *Auth, now time.Time) bool {
 	switch {
 	case m.HomeEnabled() || !policy.IsEnabled() || (!providerQuotaEligible(a) && !codexQuotaOAuth(a)):
 		h.State = "disabled"
-	case h.Failure != "":
+	case h.Failure != "" && !h.verifiedBeforeThrottle:
 		h.State, blocked = "query_failed", true
 	default:
 		s := quotaGuardSnapshot(a)
@@ -202,6 +212,7 @@ func quotaGuardObserved(a *Auth, started, now time.Time) {
 		return
 	}
 	h.Failure, h.HTTPStatus = "", 0
+	h.verifiedBeforeThrottle = false
 	h.LastSuccessAt = now
 }
 
@@ -241,7 +252,10 @@ func (m *Manager) finishQuotaGuardFailure(ctx context.Context, job codexQuotaRef
 	}
 	a.QuotaGuard.LastAttemptAt = job.attempt.at
 	a.QuotaGuard.LastFailureAt = job.attempt.at
-	a.QuotaGuard.Failure, a.QuotaGuard.HTTPStatus = category, status
+	h := a.QuotaGuard
+	h.verifiedBeforeThrottle = strings.EqualFold(a.Provider, "claude") && category == "http_error" && status == http.StatusTooManyRequests &&
+		!h.LastSuccessAt.IsZero() && (h.Failure == "" || h.verifiedBeforeThrottle)
+	h.Failure, h.HTTPStatus = category, status
 	a.codexQuotaBlocked = m.codexQuotaRoutingBlocked(a)
 	a.Generation++
 	snapshot := a.Clone()

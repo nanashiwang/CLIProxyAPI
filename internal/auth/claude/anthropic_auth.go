@@ -51,14 +51,17 @@ var (
 )
 
 type refreshHTTPError struct {
-	status    int
-	message   string
-	retryable bool
+	accountOnHold bool
+	status        int
+	message       string
+	retryable     bool
 }
 
 func (e *refreshHTTPError) Error() string {
 	return fmt.Sprintf("token refresh failed with status %d: %s", e.status, e.message)
 }
+
+func (e *refreshHTTPError) ClaudeAccountOnHold() bool { return e != nil && e.accountOnHold }
 
 func (e *refreshHTTPError) Retryable() bool {
 	return e != nil && e.retryable
@@ -564,6 +567,12 @@ func (o *ClaudeAuth) refreshTokensSingleFlight(ctx context.Context, refreshToken
 
 	if resp.StatusCode != http.StatusOK {
 		message := string(body)
+		if resp.StatusCode == http.StatusBadRequest {
+			var oauthErr OAuthError
+			if json.Unmarshal(body, &oauthErr) == nil && oauthErr.Code == "invalid_grant" && oauthErr.Description == "account_on_hold" {
+				return nil, &refreshHTTPError{status: resp.StatusCode, message: "invalid_grant: account_on_hold", accountOnHold: true}
+			}
+		}
 		if resp.StatusCode == http.StatusTooManyRequests {
 			retryAfter := parseClaudeRetryAfter(resp)
 			setClaudeRefreshBlockedUntil(refreshToken, time.Now().Add(retryAfter))

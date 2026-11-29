@@ -1605,7 +1605,7 @@ func (m *Manager) refreshAuthForRequestAtEpoch(ctx context.Context, id, failedAc
 					current.StatusMessage = "disabled"
 				}
 				shouldReschedule = true
-			} else if accessTokenRejected && (invalidGrant || terminalRefresh) {
+			} else if sanitizedRefreshErr.Code == "account_on_hold" || (accessTokenRejected && (invalidGrant || terminalRefresh)) {
 				// Neither token can recover without a new login. Stop selecting the
 				// credential until its tokens change instead of retrying it after
 				// every cooldown and returning the same 401 to clients.
@@ -1615,7 +1615,10 @@ func (m *Manager) refreshAuthForRequestAtEpoch(ctx context.Context, id, failedAc
 				current.NextRetryAfter = time.Time{}
 				current.RefreshFailures = 0
 				current.LastError = &Error{Code: "unauthorized", Message: sanitizedRefreshErr.Message, HTTPStatus: http.StatusUnauthorized}
-				if unauthorized && !invalidGrant {
+				if sanitizedRefreshErr.Code == "account_on_hold" {
+					current.StatusMessage = "account_on_hold"
+					recordRejectedTokenOnAuth(current, authAccessToken(current))
+				} else if unauthorized && !invalidGrant {
 					current.StatusMessage = "unauthorized"
 				} else {
 					current.StatusMessage = "unauthorized (refresh token invalid)"

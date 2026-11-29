@@ -29,3 +29,5 @@ Extra quota queries and fail-closed checks can reduce available capacity during 
 ## Related notes
 
 [Original guard](../../implemented/feature/2026-11-11-codex-quota-guard.md) remains the owner of thresholds and adapters.
+
+[Claude quota evidence](2026-11-29-claude-quota-evidence.md) permits fresh verified windows during Claude usage throttling and adds per-window generation observations.
