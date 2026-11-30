@@ -2029,6 +2029,45 @@ func (m *Manager) List() []*Auth {
 	return list
 }
 
+// PlatformIcon accepts only bundled asset names.
+func PlatformIcon(value any) string {
+	icon, _ := value.(string)
+	switch icon {
+	case "antigravity", "aistudio", "claude", "codex", "meta", "devin", "gemini", "xai", "iflow", "kimi", "qwen", "vertex":
+		return icon
+	}
+	return ""
+}
+
+// DisplayIcon resolves an account's configured brand without changing its provider identity.
+func (a *Auth) DisplayIcon() string {
+	if icon := PlatformIcon(a.Attributes["platform_icon"]); icon != "" {
+		return icon
+	}
+	return PlatformIcon(a.Metadata["platform_icon"])
+}
+
+// PlatformIcons returns presentation metadata indexed by stable usage account keys.
+func (m *Manager) PlatformIcons() map[string]string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var icons map[string]string
+	for _, account := range m.auths {
+		icon := account.DisplayIcon()
+		if icon == "" {
+			continue
+		}
+		if icons == nil {
+			icons = make(map[string]string)
+		}
+		if account.Index != "" {
+			icons["auth_index:"+account.Index] = icon
+		}
+		icons[account.Provider+":auth_id:"+account.ID] = icon
+	}
+	return icons
+}
+
 // GetByID retrieves an auth entry by its ID.
 func (m *Manager) GetByID(id string) (*Auth, bool) {
 	if id == "" {

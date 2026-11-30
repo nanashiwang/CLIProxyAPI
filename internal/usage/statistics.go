@@ -81,6 +81,8 @@ type TokenStats struct {
 
 // RequestDetail stores one persisted request event without secrets or failure bodies.
 type RequestDetail struct {
+	FailureCode                 string                    `json:"failure_code,omitempty"`
+	FailureCategory             string                    `json:"failure_category,omitempty"`
 	ErrorOrigin                 string                    `json:"error_origin,omitempty"`
 	ServiceOutcome              string                    `json:"service_outcome,omitempty"`
 	Timing                      *coreusage.ResponseTiming `json:"timing,omitempty"`
@@ -1203,6 +1205,8 @@ func eventFromRecord(ctx context.Context, record coreusage.Record) storedEvent {
 		API:     apiIdentifier(record.APIKey, endpoint, provider),
 		Model:   model,
 		Detail: RequestDetail{
+			FailureCode:                 recordFailureCode(record.Fail),
+			FailureCategory:             record.Fail.Category,
 			ErrorOrigin:                 record.Fail.Origin,
 			ServiceOutcome:              serviceOutcome(failed, record.Fail.Category, statusCode),
 			Diagnostics:                 coreusage.NormalizeDiagnostics(record.Diagnostics),
@@ -1246,9 +1250,13 @@ func eventFromRecord(ctx context.Context, record coreusage.Record) storedEvent {
 func normalizeStoredEvent(event storedEvent) storedEvent {
 	if !event.Detail.Failed {
 		event.Detail.ErrorOrigin = ""
+		event.Detail.FailureCode = ""
+		event.Detail.FailureCategory = ""
 	} else if !ValidErrorOrigin(event.Detail.ErrorOrigin) {
 		event.Detail.ErrorOrigin = "unknown"
 	}
+	event.Detail.FailureCode = displayFailureCode(event.Detail.FailureCode)
+	event.Detail.FailureCategory = displayFailureCategory(event.Detail.FailureCategory)
 	// Preserve missing outcome evidence before legacy status defaults are applied.
 	switch event.Detail.ServiceOutcome {
 	case "succeeded", "failed", "incomplete", "cancelled", "caller_error", "unknown":

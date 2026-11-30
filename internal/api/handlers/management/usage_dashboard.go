@@ -25,6 +25,13 @@ func (h *Handler) GetUsageDashboard(c *gin.Context) {
 		internalusage.UsageDashboard
 		Storage internalusage.StorageStatus `json:"storage"`
 	}{UsageDashboard: stats.Dashboard(query, now), Storage: stats.Status()}
+	if h.authManager != nil && len(result.Dimensions.Accounts) > 0 {
+		icons := h.authManager.PlatformIcons()
+		for i := range result.Dimensions.Accounts {
+			account := &result.Dimensions.Accounts[i]
+			account.PlatformIcon = icons[account.Key]
+		}
+	}
 	c.JSON(http.StatusOK, result)
 }
 

@@ -143,6 +143,17 @@ func applyPayloadConfigWithTrackedPathsForExecutorAndAuthDoc(cfg *config.Config,
 	}
 
 	rules := cfg.Payload
+	provider := targetExecutor
+	if provider == "" && auth != nil {
+		provider = auth.Provider
+	}
+	if provider == "" {
+		provider = protocol
+	}
+	if path := applyPromptRewrites(doc, rules.PromptRewrite, root, protocol, provider); path != "" {
+		mutated = true
+		markTouched(path)
+	}
 	hasPayloadRules := len(rules.Default) != 0 || len(rules.DefaultRaw) != 0 || len(rules.Override) != 0 || len(rules.OverrideRaw) != 0 || len(rules.Replace) != 0 || len(rules.Filter) != 0
 	if hasPayloadRules {
 		model = strings.TrimSpace(model)

@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"reflect"
@@ -25,8 +26,9 @@ var modelsURLs = []string{
 var embeddedModelsJSON []byte
 
 type modelStore struct {
-	mu   sync.RWMutex
-	data *staticModelsJSON
+	mu           sync.RWMutex
+	data         *staticModelsJSON
+	sourceDigest [32]byte
 }
 
 var modelsCatalogStore = &modelStore{}
@@ -202,6 +204,7 @@ func loadModelsFromBytes(data []byte, source string) error {
 	}
 
 	modelsCatalogStore.mu.Lock()
+	modelsCatalogStore.sourceDigest = sha256.Sum256(data)
 	modelsCatalogStore.data = &parsed
 	modelsCatalogStore.mu.Unlock()
 	return nil

@@ -727,6 +727,7 @@ func ResolveOAuthModelSetting(settings []OAuthModelSetting, modelID, metadataMod
 
 // PayloadConfig defines parameter and text mutation rules applied to provider payloads.
 type PayloadConfig struct {
+	PromptRewrite []PromptRewriteRule `yaml:"prompt-rewrite,omitempty" json:"prompt-rewrite,omitempty"`
 	// Default defines rules that only set parameters when they are missing in the payload.
 	Default []PayloadRule `yaml:"default" json:"default"`
 	// DefaultRaw defines rules that set raw JSON values only when they are missing.
@@ -817,6 +818,9 @@ type ClaudeKey struct {
 	// Priority controls selection preference when multiple credentials match.
 	// Higher values are preferred; defaults to 0.
 	Priority int `yaml:"priority,omitempty" json:"priority,omitempty"`
+
+	// PlatformIcon overrides the account icon in the management interface.
+	PlatformIcon string `yaml:"platform-icon,omitempty" json:"platform-icon,omitempty"`
 
 	// Weight controls proportional selection under weighted-round-robin.
 	// An omitted value defaults to 1; non-positive values exclude this credential; maximum 1,000,000.
@@ -943,6 +947,9 @@ type CodexKey struct {
 	// Higher values are preferred; defaults to 0.
 	Priority int `yaml:"priority,omitempty" json:"priority,omitempty"`
 
+	// PlatformIcon overrides the account icon in the management interface.
+	PlatformIcon string `yaml:"platform-icon,omitempty" json:"platform-icon,omitempty"`
+
 	// Weight controls proportional selection under weighted-round-robin.
 	// An omitted value defaults to 1; non-positive values exclude this credential; maximum 1,000,000.
 	Weight *int `yaml:"weight,omitempty" json:"weight,omitempty"`
@@ -1067,6 +1074,9 @@ type GeminiKey struct {
 	// Higher values are preferred; defaults to 0.
 	Priority int `yaml:"priority,omitempty" json:"priority,omitempty"`
 
+	// PlatformIcon overrides the account icon in the management interface.
+	PlatformIcon string `yaml:"platform-icon,omitempty" json:"platform-icon,omitempty"`
+
 	// Weight controls proportional selection under weighted-round-robin.
 	// An omitted value defaults to 1; non-positive values exclude this credential; maximum 1,000,000.
 	Weight *int `yaml:"weight,omitempty" json:"weight,omitempty"`
@@ -1183,14 +1193,16 @@ type OpenCodeAPIKey struct {
 	// Note identifies the account or purpose of this credential for operators.
 	Note string `yaml:"note,omitempty" json:"note,omitempty"`
 	// The following fields are management API metadata and must never be persisted.
-	APIKeyRevision   string            `yaml:"-" json:"api-key-revision,omitempty"`
-	APIKeyConfigured bool              `yaml:"-" json:"api-key-configured,omitempty"`
-	APIKeyPreview    string            `yaml:"-" json:"api-key-preview,omitempty"`
-	SourceIndex      *int              `yaml:"-" json:"source-index,omitempty"`
-	Priority         int               `yaml:"priority,omitempty" json:"priority,omitempty"`
-	Weight           *int              `yaml:"weight,omitempty" json:"weight,omitempty"`
-	ProxyURL         string            `yaml:"proxy-url,omitempty" json:"proxy-url,omitempty"`
-	Headers          map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
+	APIKeyRevision   string `yaml:"-" json:"api-key-revision,omitempty"`
+	APIKeyConfigured bool   `yaml:"-" json:"api-key-configured,omitempty"`
+	APIKeyPreview    string `yaml:"-" json:"api-key-preview,omitempty"`
+	SourceIndex      *int   `yaml:"-" json:"source-index,omitempty"`
+	Priority         int    `yaml:"priority,omitempty" json:"priority,omitempty"`
+
+	PlatformIcon string            `yaml:"platform-icon,omitempty" json:"platform-icon,omitempty"`
+	Weight       *int              `yaml:"weight,omitempty" json:"weight,omitempty"`
+	ProxyURL     string            `yaml:"proxy-url,omitempty" json:"proxy-url,omitempty"`
+	Headers      map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
 	// DisableCooling overrides the global cooling policy for this credential when set.
 	DisableCooling *bool `yaml:"disable-cooling,omitempty" json:"disable-cooling,omitempty"`
 	// RequestRetry optionally overrides the global request-retry for this credential.
@@ -1263,6 +1275,9 @@ type OpenAICompatibilityAPIKey struct {
 
 	// APIKey is the authentication key for accessing the external API services.
 	APIKey string `yaml:"api-key" json:"api-key"`
+
+	// PlatformIcon overrides the account icon in the management interface.
+	PlatformIcon string `yaml:"platform-icon,omitempty" json:"platform-icon,omitempty"`
 
 	// Weight controls proportional selection under weighted-round-robin.
 	// An omitted value defaults to 1; non-positive values exclude this credential; maximum 1,000,000.

@@ -105,7 +105,7 @@ func (h *Handler) GetAccountPools(c *gin.Context) {
 				provider = "openai-compatibility"
 			}
 			unavailable, _, _, _ := a.AvailabilityView(time.Now().UTC())
-			credentials = append(credentials, gin.H{"id": a.ID, "name": name, "provider": provider, "disabled": a.Disabled, "unavailable": unavailable, "group-id": group})
+			credentials = append(credentials, gin.H{"platform_icon": a.DisplayIcon(), "id": a.ID, "name": name, "provider": provider, "disabled": a.Disabled, "unavailable": unavailable, "group-id": group})
 		}
 	}
 	present := make(map[string]bool)

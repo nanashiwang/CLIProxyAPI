@@ -356,3 +356,21 @@ func TestDashboardHalfHourDSTBuckets(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardIncludesOnlyObservedProviders(t *testing.T) {
+	now := time.Now().UTC()
+	var events []storedEvent
+	for i, provider := range []string{"codex", "claude", "codex"} {
+		event := dashboardTestEvent(now.Add(time.Duration(i-4)*time.Second), "shared", "account", false, true, 5, true)
+		event.Detail.Provider = provider
+		events = append(events, event)
+	}
+	all := buildDashboard(events, UsageQuery{From: now.Add(-time.Minute), To: now}, now)
+	if got := all.Dimensions.Models[0].Providers; !reflect.DeepEqual(got, []string{"claude", "codex"}) {
+		t.Fatal(got)
+	}
+	filtered := buildDashboard(events, UsageQuery{From: now.Add(-time.Minute), To: now, Provider: "codex"}, now)
+	if got := filtered.Dimensions.Models[0].Providers; !reflect.DeepEqual(got, []string{"codex"}) {
+		t.Fatal(got)
+	}
+}

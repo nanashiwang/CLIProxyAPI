@@ -166,6 +166,9 @@ func (s *ConfigSynthesizer) synthesizeGeminiKeyEntries(ctx *SynthesisContext, en
 		if entry.Priority != 0 {
 			attrs["priority"] = strconv.Itoa(entry.Priority)
 		}
+		if icon := coreauth.PlatformIcon(entry.PlatformIcon); icon != "" {
+			attrs["platform_icon"] = icon
+		}
 		addWeightToAttrs(entry.Weight, attrs)
 		if base != "" {
 			attrs["base_url"] = base
@@ -233,6 +236,9 @@ func (s *ConfigSynthesizer) synthesizeClaudeKeys(ctx *SynthesisContext) []*corea
 		addRequestScopedErrorsToMetadata(ck.RequestScopedErrors, metadata)
 		if ck.Priority != 0 {
 			attrs["priority"] = strconv.Itoa(ck.Priority)
+		}
+		if icon := coreauth.PlatformIcon(ck.PlatformIcon); icon != "" {
+			attrs["platform_icon"] = icon
 		}
 		addWeightToAttrs(ck.Weight, attrs)
 		if base != "" {
@@ -323,6 +329,9 @@ func (s *ConfigSynthesizer) synthesizeCodexStyleKeys(ctx *SynthesisContext, entr
 		addRequestScopedErrorsToMetadata(entry.RequestScopedErrors, metadata)
 		if entry.Priority != 0 {
 			attrs["priority"] = strconv.Itoa(entry.Priority)
+		}
+		if icon := coreauth.PlatformIcon(entry.PlatformIcon); icon != "" {
+			attrs["platform_icon"] = icon
 		}
 		addWeightToAttrs(entry.Weight, attrs)
 		if baseURL != "" {
@@ -419,6 +428,9 @@ func (s *ConfigSynthesizer) synthesizeOpenAICompat(ctx *SynthesisContext) []*cor
 			addRequestScopedErrorsToMetadata(compat.RequestScopedErrors, metadata)
 			if compat.Priority != 0 {
 				attrs["priority"] = strconv.Itoa(compat.Priority)
+			}
+			if icon := coreauth.PlatformIcon(entry.PlatformIcon); icon != "" {
+				attrs["platform_icon"] = icon
 			}
 			addWeightToAttrs(entry.Weight, attrs)
 			if note := strings.TrimSpace(entry.Note); note != "" {
@@ -540,6 +552,9 @@ func (s *ConfigSynthesizer) synthesizeOpenCodeKeys(ctx *SynthesisContext) []*cor
 			if priority != 0 {
 				attrs["priority"] = strconv.Itoa(priority)
 			}
+			if icon := coreauth.PlatformIcon(entry.PlatformIcon); icon != "" {
+				attrs["platform_icon"] = icon
+			}
 			addWeightToAttrs(entry.Weight, attrs)
 			addConfigHeadersToAttrs(tier.Headers, attrs)
 			addConfigHeadersToAttrs(entry.Headers, attrs)
@@ -607,6 +622,9 @@ func (s *ConfigSynthesizer) synthesizeVertexCompat(ctx *SynthesisContext) []*cor
 		}
 		if compat.Priority != 0 {
 			attrs["priority"] = strconv.Itoa(compat.Priority)
+		}
+		if icon := coreauth.PlatformIcon(compat.PlatformIcon); icon != "" {
+			attrs["platform_icon"] = icon
 		}
 		addWeightToAttrs(compat.Weight, attrs)
 		if key != "" {

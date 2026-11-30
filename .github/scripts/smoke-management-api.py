@@ -109,7 +109,7 @@ def verify_provider_identity(request):
     provider = {
         'id': 'smoke-provider', 'name': 'Smoke Provider',
         'base-url': 'https://example.invalid/v1', 'test-model': 'smoke-model',
-        'keys': [{'id': 'smoke-key', 'api-key': 'fixture-only', 'note': 'kept note'}],
+        'keys': [{'id': 'smoke-key', 'api-key': 'fixture-only', 'note': 'kept note', 'platform-icon': 'gemini'}],
         'models': [{'name': 'smoke-model', 'alias': 'smoke-model'}],
     }
     request(endpoint, 'PUT', [provider])
@@ -117,12 +117,13 @@ def verify_provider_identity(request):
     assert len(stored) == 1 and stored[0]['id'] == provider['id']
     assert stored[0]['keys'][0]['id'] == 'smoke-key'
     assert stored[0]['keys'][0]['note'] == 'kept note'
+    assert stored[0]['keys'][0]['platform-icon'] == 'gemini'
     assert stored[0]['test-model'] == 'smoke-model'
     provider['name'] = 'Renamed Smoke Provider'
     request(endpoint, 'PUT', [provider])
     assert request(endpoint)[0]['id'] == 'smoke-provider', 'renaming must not replace provider identity'
     request(endpoint, 'PUT', [])
-    print('PASS v8 grouped provider identity, key note and test-model persistence')
+    print('PASS v8 grouped provider identity, key note, platform icon and test-model persistence')
 
 
 def verify_usage_insights(request):

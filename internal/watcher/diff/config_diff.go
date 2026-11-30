@@ -614,6 +614,7 @@ func appendPayloadConfigChanges(changes []string, oldPayload, newPayload config.
 	changes = appendPayloadRuleChanges(changes, "default-raw", oldPayload.DefaultRaw, newPayload.DefaultRaw)
 	changes = appendPayloadRuleChanges(changes, "override", oldPayload.Override, newPayload.Override)
 	changes = appendPayloadRuleChanges(changes, "override-raw", oldPayload.OverrideRaw, newPayload.OverrideRaw)
+	changes = appendPayloadRuleChanges(changes, "prompt-rewrite", oldPayload.PromptRewrite, newPayload.PromptRewrite)
 	changes = appendPayloadRuleChanges(changes, "replace", oldPayload.Replace, newPayload.Replace)
 	changes = appendPayloadRuleChanges(changes, "filter", oldPayload.Filter, newPayload.Filter)
 	return changes

@@ -663,6 +663,77 @@
         "Wire-level header, connection reuse, redial, unchanged override and replay-required tests."
       ],
       "notes": "Forward repeated values and compare the final handshake profile, including overrides, before reuse or a pinned continuation."
+    },
+    {
+      "id": "named-system-prompt-rewrite",
+      "title": "Platform-scoped system prompt rewrites and preview",
+      "status": "adapted",
+      "source_commit": "ddd33da737d473b97c53a7283f1dabd3dc8eceeb",
+      "adapted_commit": "ddd33da737d473b97c53a7283f1dabd3dc8eceeb",
+      "watch_paths": [
+        "backend/crates/gateway-core/src/settings/prompt_rewrite.rs",
+        "frontend/src/views/settings/components/prompt-rewrite/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/config/prompt_rewrite.go",
+        "CLIProxyAPI/internal/runtime/executor/helps/prompt_rewrite.go",
+        "Cli-Proxy-API-Management-Center/src/features/config/components/blocks/PromptRewriteEditor.tsx"
+      ],
+      "validation": [
+        "Config clone, regex capture, first-match and protocol-envelope regressions; browser preview and save."
+      ]
+    },
+    {
+      "id": "account-platform-icons",
+      "title": "Per-account platform icon preferences",
+      "status": "adapted",
+      "source_commit": "3cc9c71ab5ad62f0c1e576e6c4285cac80ac942b",
+      "adapted_commit": "3cc9c71ab5ad62f0c1e576e6c4285cac80ac942b",
+      "watch_paths": [
+        "backend/crates/gateway-admin/src/model/accounts.rs",
+        "frontend/src/views/accounts/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/watcher/synthesizer",
+        "Cli-Proxy-API-Management-Center/src/features/authFiles"
+      ],
+      "validation": [
+        "Bundled-icon mapping, credential metadata and provider config integration."
+      ]
+    },
+    {
+      "id": "diagnostic-observed-providers",
+      "title": "Observed providers in model and account diagnostics",
+      "status": "adapted",
+      "source_commit": "0d731c5059d888f8633c1c312678f9a40cf0083f",
+      "adapted_commit": "0d731c5059d888f8633c1c312678f9a40cf0083f",
+      "watch_paths": [
+        "frontend/src/views/usage/components/UsageDiagnosticCard.vue",
+        "backend/crates/gateway-store/src/postgres/observability/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/usage/dashboard.go",
+        "Cli-Proxy-API-Management-Center/src/features/usage/UsageInsights.tsx"
+      ],
+      "validation": [
+        "Filtered and deduplicated observed-provider aggregation."
+      ]
+    },
+    {
+      "id": "unchanged-model-catalog",
+      "title": "Reuse unchanged model catalogs during refresh",
+      "status": "adapted",
+      "source_commit": "c94a44362057da1e35f8593fc9293c01ed2bf500",
+      "adapted_commit": "c94a44362057da1e35f8593fc9293c01ed2bf500",
+      "watch_paths": [
+        "backend/crates/gateway-store/src/postgres/provider_accounts/model_catalogs.rs"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/registry"
+      ],
+      "validation": [
+        "Registry source and refresh tests; CPA uses in-memory catalogs."
+      ]
     }
   ],
   "review_notes": [

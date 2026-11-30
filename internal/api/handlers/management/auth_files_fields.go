@@ -290,6 +290,13 @@ func (h *Handler) PatchAuthFileFields(c *gin.Context) {
 		return
 	}
 	delete(req, "name")
+	if raw, ok := req["platform_icon"]; ok {
+		var icon *string
+		if err := json.Unmarshal(raw, &icon); err != nil || (icon != nil && coreauth.PlatformIcon(*icon) == "") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown platform icon"})
+			return
+		}
+	}
 	var errNormalize error
 	req, errNormalize = normalizeAuthFilePatchFields(req)
 	if errNormalize != nil {

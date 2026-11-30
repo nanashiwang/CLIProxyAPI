@@ -85,18 +85,24 @@ func CodexClientModelThinkingLevels(slug string) []string {
 }
 
 func loadCodexClientModelsFromBytes(data []byte, source string) (bool, error) {
+	codexClientCatalogStore.mu.RLock()
+	unchanged := len(data) != 0 && bytes.Equal(codexClientCatalogStore.data, data)
+	codexClientCatalogStore.mu.RUnlock()
+	if unchanged {
+		return false, nil
+	}
+
 	responsesLiteMap, thinkingLevelsMap, err := parseAndValidateCodexClientModelsJSON(data)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", source, err)
 	}
 
-	cloned := append([]byte(nil), data...)
 	codexClientCatalogStore.mu.Lock()
 	defer codexClientCatalogStore.mu.Unlock()
-	if bytes.Equal(codexClientCatalogStore.data, cloned) {
+	if bytes.Equal(codexClientCatalogStore.data, data) {
 		return false, nil
 	}
-	codexClientCatalogStore.data = cloned
+	codexClientCatalogStore.data = bytes.Clone(data)
 	codexClientCatalogStore.responsesLiteMap = responsesLiteMap
 	codexClientCatalogStore.thinkingLevelsMap = thinkingLevelsMap
 	codexClientCatalogStore.revision++

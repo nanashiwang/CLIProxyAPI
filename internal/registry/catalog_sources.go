@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -321,6 +322,13 @@ func validateCatalogBytes(data []byte) error {
 }
 
 func publishCatalogBytes(data []byte) ([]string, error) {
+	digest := sha256.Sum256(data)
+	modelsCatalogStore.mu.RLock()
+	unchanged := modelsCatalogStore.data != nil && digest == modelsCatalogStore.sourceDigest
+	modelsCatalogStore.mu.RUnlock()
+	if unchanged {
+		return nil, nil
+	}
 	var parsed staticModelsJSON
 	if errUnmarshal := json.Unmarshal(data, &parsed); errUnmarshal != nil {
 		return nil, errUnmarshal
@@ -336,6 +344,7 @@ func publishCatalogBytes(data []byte) ([]string, error) {
 	changed := detectChangedProviders(old, &parsed)
 	modelsCatalogStore.mu.Lock()
 	modelsCatalogStore.data = &parsed
+	modelsCatalogStore.sourceDigest = digest
 	modelsCatalogStore.mu.Unlock()
 	return changed, nil
 }

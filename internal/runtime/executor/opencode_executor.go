@@ -528,7 +528,7 @@ func (e *OpenCodeExecutor) translate(ctx context.Context, auth *cliproxyauth.Aut
 		return nil, nil, err
 	}
 	requestedModel := helps.PayloadRequestedModel(opts, req.Model)
-	translated = helps.ApplyPayloadConfigWithRequest(e.cfg, baseModel, to.String(), opts.SourceFormat.String(), "", translated, originalTranslated, requestedModel, helps.PayloadRequestPath(opts), opts.Headers)
+	translated = helps.ApplyPayloadConfigWithRequestForExecutor(e.cfg, e.Identifier(), baseModel, to.String(), opts.SourceFormat.String(), "", translated, originalTranslated, requestedModel, helps.PayloadRequestPath(opts), opts.Headers)
 	translated = helps.SetStringIfDifferent(translated, "model", baseModel)
 	translated = helps.NormalizeKimiProRequest(translated, baseModel, to)
 	return translated, originalTranslated, nil

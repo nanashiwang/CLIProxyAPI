@@ -145,6 +145,13 @@ func GetDevinModelsSnapshot() ([]byte, uint64) {
 }
 
 func loadDevinModelsFromBytes(data []byte, source string) (bool, error) {
+	devinCatalogStore.mu.RLock()
+	unchanged := len(data) != 0 && bytes.Equal(devinCatalogStore.rawJSON, data)
+	devinCatalogStore.mu.RUnlock()
+	if unchanged {
+		return false, nil
+	}
+
 	models, err := ValidateDevinModelsJSON(data)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", source, err)
@@ -152,14 +159,13 @@ func loadDevinModelsFromBytes(data []byte, source string) (bool, error) {
 
 	models = WithDevinBuiltins(models)
 
-	clonedData := append([]byte(nil), data...)
 	devinCatalogStore.mu.Lock()
-	if bytes.Equal(devinCatalogStore.rawJSON, clonedData) {
+	if bytes.Equal(devinCatalogStore.rawJSON, data) {
 		devinCatalogStore.mu.Unlock()
 		return false, nil
 	}
 	devinCatalogStore.models = models
-	devinCatalogStore.rawJSON = clonedData
+	devinCatalogStore.rawJSON = bytes.Clone(data)
 	devinCatalogStore.revision++
 	devinCatalogStore.mu.Unlock()
 

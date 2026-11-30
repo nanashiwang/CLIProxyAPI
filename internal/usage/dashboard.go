@@ -142,7 +142,9 @@ type UsageTrendPoint struct {
 }
 
 type UsageDimension struct {
-	Service ServiceHealth `json:"service"`
+	Providers    []string      `json:"providers,omitempty"`
+	PlatformIcon string        `json:"platform_icon,omitempty"`
+	Service      ServiceHealth `json:"service"`
 	DimensionSnapshot
 	Key              string   `json:"key"`
 	Label            string   `json:"label"`
@@ -423,6 +425,7 @@ func (s *RequestStatistics) RecordByID(id string) (UsageRecord, bool) {
 }
 
 type dashboardAggregate struct {
+	providers          map[string]struct{}
 	service            ServiceHealth
 	totals             DimensionSnapshot
 	latencyTotal       int64
@@ -740,13 +743,25 @@ func addDashboardDimension(values map[string]*dashboardAggregate, key, label str
 	if values[key] == nil {
 		values[key] = &dashboardAggregate{label: label}
 	}
-	values[key].add(event)
+	value := values[key]
+	value.add(event)
+	if provider := strings.TrimSpace(event.Detail.Provider); provider != "" {
+		if value.providers == nil {
+			value.providers = make(map[string]struct{})
+		}
+		value.providers[provider] = struct{}{}
+	}
 }
 
 func dashboardDimensions(values map[string]*dashboardAggregate) []UsageDimension {
 	items := make([]UsageDimension, 0, len(values))
 	for key, value := range values {
-		items = append(items, UsageDimension{Service: value.service.rates(), DimensionSnapshot: value.totals, Key: key, Label: value.label,
+		var providers []string
+		for provider := range value.providers {
+			providers = append(providers, provider)
+		}
+		sort.Strings(providers)
+		items = append(items, UsageDimension{Providers: providers, Service: value.service.rates(), DimensionSnapshot: value.totals, Key: key, Label: value.label,
 			AverageLatencyMs: dashboardAverage(value.latencyTotal, value.latencyCount), AverageTTFTMs: dashboardAverage(value.ttftTotal, value.ttftCount), ErrorRate: dashboardRatio(value.totals.FailureCount, value.totals.TotalRequests)})
 	}
 	sort.Slice(items, func(i, j int) bool {

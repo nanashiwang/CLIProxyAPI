@@ -424,8 +424,8 @@ func (h *Handler) listAuthFilesFromDisk(c *gin.Context, pagination authFilesPagi
 		// Read file to get type field
 		full := filepath.Join(h.cfg.AuthDir, name)
 		if data, errRead := os.ReadFile(full); errRead == nil {
-			var fieldBuf [7]ojson.Result
-			fields := ojson.GetManyBytesNoCopy(fieldBuf[:0], data, "type", "email", "project_id", "priority", coreauth.AttributeWeight, "note", "websockets")
+			var fieldBuf [8]ojson.Result
+			fields := ojson.GetManyBytesNoCopy(fieldBuf[:0], data, "type", "email", "project_id", "priority", coreauth.AttributeWeight, "note", "websockets", "platform_icon")
 			typeValue := strings.Clone(fields[0].String())
 			emailValue := strings.Clone(fields[1].String())
 			fileData["type"] = typeValue
@@ -461,6 +461,9 @@ func (h *Handler) listAuthFilesFromDisk(c *gin.Context, pagination authFilesPagi
 				if trimmed := strings.TrimSpace(nv.String()); trimmed != "" {
 					fileData["note"] = strings.Clone(trimmed)
 				}
+			}
+			if icon := coreauth.PlatformIcon(fields[7].String()); icon != "" {
+				fileData["platform_icon"] = icon
 			}
 			if wv := fields[6]; wv.Exists() {
 				switch wv.Type {
@@ -802,6 +805,9 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 				}
 			}
 		}
+	}
+	if icon := auth.DisplayIcon(); icon != "" {
+		entry["platform_icon"] = icon
 	}
 	// Expose note from Attributes (set by synthesizer from JSON "note" field).
 	// Fall back to Metadata for auths registered via UploadAuthFile (no synthesizer).

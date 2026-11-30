@@ -138,6 +138,9 @@ func ParseConfigBytes(data []byte) (*Config, error) {
 	cfg.SanitizeOAuthSettings()
 	cfg.SanitizeOAuthRequestScopedErrors()
 	cfg.SanitizePayloadRules()
+	if err := cfg.compilePromptRewrites(); err != nil {
+		return nil, err
+	}
 
 	return &cfg, nil
 }
