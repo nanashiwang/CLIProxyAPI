@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weekly whole-project update report with independent feature adaptation tracking."""
+"""Daily whole-project update report with independent feature adaptation tracking."""
 
 import argparse
 import fnmatch
@@ -9,8 +9,9 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
-from urllib.parse import quote
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +79,39 @@ def github_api(path, optional=False):
         time.sleep(2 ** attempt)
 
 
+def paginated_items(path, **params):
+    page = 1
+    while True:
+        query = urlencode(dict(params, per_page=100, page=page))
+        items = github_api(f"{path}?{query}")
+        yield from items
+        if len(items) < 100:
+            return
+        page += 1
+
+
+def previous_day_updates(repo, head, now):
+    end = now.astimezone(ZoneInfo("Asia/Shanghai")).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = end - timedelta(days=1)
+    since = start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    until = end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def in_window(timestamp):
+        return start <= datetime.fromisoformat(timestamp.replace("Z", "+00:00")) < end
+
+    commits = []
+    for item in paginated_items(f"repos/{repo}/commits", sha=head, since=since, until=until):
+        commit = item["commit"]
+        if in_window(commit["committer"]["date"]):
+            commits.append({"sha": item["sha"], "message": commit["message"], "html_url": item["html_url"]})
+
+    releases = []
+    for item in paginated_items(f"repos/{repo}/releases"):
+        if not item["draft"] and not item["prerelease"] and in_window(item["published_at"]):
+            releases.append({key: item[key] for key in ("tag_name", "html_url", "published_at")})
+    return {"date": start.date().isoformat(), "timezone": "Asia/Shanghai", "commits": commits, "releases": releases}
+
+
 def evaluate_comparison(comparison, patterns=None):
     files = comparison.get("files")
     status = comparison.get("status")
@@ -93,7 +127,7 @@ def evaluate_comparison(comparison, patterns=None):
         "comparison_status": status or "unknown",
         "comparison_complete": complete,
         # Whole-project tracking also detects commits with no net file diff,
-        # such as a change and its later revert within the weekly window.
+        # such as a change and its later revert within the comparison range.
         "review_required": bool(matched) or not complete or (patterns is None and status == "ahead"),
         "commit_count": comparison.get("total_commits", 0 if status == "identical" else None),
         "changed_files": matched,
@@ -147,7 +181,7 @@ def build_report(manifest, head, release, compare):
         "review": review,
         "feature_review": feature_review,
         "features": features,
-        "policy": "Weekly read-only whole-project report for AI review of source, fixes, features, dependencies, documentation, CI and formal releases. Feature adaptation is assessed independently. No automatic merges, baseline updates, issue creation, comments or deployment.",
+        "policy": "Daily read-only whole-project report for AI review of source, fixes, features, dependencies, documentation, CI and formal releases. Feature adaptation is assessed independently. No automatic merges, baseline updates, issue creation, comments or deployment.",
     }
 
 
@@ -157,9 +191,13 @@ def markdown(report):
     repo = report["repository"]
     review = report["review"]
     basis = "全仓已审查基线" if report["repository_reviewed_commit"] else "全仓跟踪起点（尚未登记全仓审查）"
-    lines = ["# codex-proxy-rs 全项目更新跟踪", "", f"{basis}：`{report['repository_comparison_base']}`", f"当前 HEAD：`{report['head']}`", "",
+    lines = ["# codex-proxy-rs 全项目更新跟踪", ""]
+    if daily := report.get("previous_day"):
+        lines += [f"## {daily['date']}（北京时间）", "",
+                  f"默认分支提交 {len(daily['commits'])} 个，正式 Release {len(daily['releases'])} 个。完整清单见 report.json。", ""]
+    lines += ["## 累计审查与适配记录", "", f"{basis}：`{report['repository_comparison_base']}`", f"当前 HEAD：`{report['head']}`", "",
              "全项目更新需要评估。" if report["review_required"] else "全仓跟踪区间及正式 Release 均未发现新变化。", "",
-             "检查覆盖源码、功能、修复、依赖、文档和 CI；每周一由 AI 评估是否适合迁移，不自动合并或部署。", "",
+             "检查覆盖源码、功能、修复、依赖、文档和 CI；每天由 AI 评估是否适合迁移，不自动合并或部署。", "",
              f"以下五项统计功能的既有审查基线：`{report['reviewed_commit']}`。全仓变化不代表这些功能都需要移植；单项状态及适配来源只由验证后的审查记录决定。", "",
              "| 功能 | 本地状态 | 对比起点 | 来源变化 |", "| --- | --- | --- | --- |"]
     for feature in report["features"]:
@@ -192,6 +230,7 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
     exit_code = 0
     try:
+        checked_at = datetime.now(timezone.utc)
         manifest = json.loads(args.manifest.read_text())
         validate_manifest(manifest)
         repo = manifest["repository"]
@@ -203,6 +242,7 @@ def main():
         latest = github_api(f"repos/{repo}/releases/latest", optional=True)
         release = {key: latest[key] for key in ("tag_name", "html_url", "published_at")} if latest else None
         report = build_report(manifest, head, release, lambda base, target: github_api(f"repos/{repo}/compare/{base}...{target}?per_page=1"))
+        report["previous_day"] = previous_day_updates(repo, head, checked_at)
     except Exception as error:
         report = {"schema_version": 1, "error": str(error), "review_required": True}
         exit_code = 1

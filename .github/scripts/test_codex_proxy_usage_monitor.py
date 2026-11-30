@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import re
 import unittest
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 import subprocess
 
@@ -183,7 +185,10 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(report["review"]["review_required"])
         self.assertTrue(report["release_changed_since_repository_baseline"])
         self.assertTrue(report["review_required"])
+        report["previous_day"] = {"date": "2026-11-29", "commits": [], "releases": []}
         summary = monitor.markdown(report)
+        self.assertIn("2026-11-29（北京时间）", summary)
+        self.assertIn("默认分支提交 0 个，正式 Release 0 个", summary)
         self.assertIn("v3.10.0 → v3.11.0（发生变化，需要评估）", summary)
         self.assertIn("全项目更新需要评估", summary)
         self.assertNotIn("均未发现新变化", summary)
@@ -205,9 +210,42 @@ class MonitorTests(unittest.TestCase):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 monitor.validate_manifest(manifest)
 
-    def test_workflow_runs_once_each_monday(self):
+    def test_previous_day_uses_shanghai_midnight_and_all_pages(self):
+        start = "2026-10-31T16:00:00Z"
+        end = "2026-11-01T16:00:00Z"
+
+        def commit(index, date):
+            return {"sha": str(index), "html_url": "url", "commit": {"message": "fix", "committer": {"date": date}}}
+
+        def release(tag, date, **flags):
+            return dict({"tag_name": tag, "published_at": date, "html_url": "url",
+                         "draft": False, "prerelease": False}, **flags)
+
+        def github(path):
+            url = urlsplit(path)
+            query = parse_qs(url.query)
+            if url.path.endswith("/commits"):
+                self.assertEqual(query["since"], [start])
+                self.assertEqual(query["until"], [end])
+                self.assertEqual(query["sha"], ["head"])
+                if query["page"] == ["1"]:
+                    return [commit(i, start) for i in range(100)]
+                return [commit(100, "2026-11-01T15:59:59Z"), commit(101, end)]
+            self.assertTrue(url.path.endswith("/releases"))
+            if query["page"] == ["1"]:
+                return [release(str(i), start, prerelease=True) for i in range(100)]
+            return [release("draft", None, draft=True), release("old", "2026-10-31T15:59:59Z"),
+                    release("v1", start), release("v2", "2026-11-01T15:59:59Z"), release("today", end)]
+
+        with patch.object(monitor, "github_api", side_effect=github):
+            daily = monitor.previous_day_updates("owner/repo", "head", datetime(2026, 11, 1, 20, tzinfo=timezone.utc))
+        self.assertEqual(daily["date"], "2026-11-01")
+        self.assertEqual([c["sha"] for c in daily["commits"]], [str(i) for i in range(101)])
+        self.assertEqual([r["tag_name"] for r in daily["releases"]], ["v1", "v2"])
+
+    def test_workflow_runs_once_each_day(self):
         workflow = (monitor.ROOT / ".github/workflows/codex-proxy-usage-monitor.yml").read_text()
-        self.assertEqual(re.findall(r"cron:\s*'([^']+)'", workflow), ["43 2 * * 1"])
+        self.assertEqual(re.findall(r"cron:\s*'([^']+)'", workflow), ["43 2 * * *"])
         self.assertIn("name: codex-proxy-project-monitor", workflow)
         self.assertIn("workflow_dispatch:", workflow)
 

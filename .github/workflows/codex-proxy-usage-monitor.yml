@@ -2,8 +2,8 @@ name: codex-proxy-project-monitor
 
 on:
   schedule:
-    # Monday 02:43 UTC / 10:43 Asia/Shanghai.
-    - cron: '43 2 * * 1'
+    # Daily 02:43 UTC / 10:43 Asia/Shanghai.
+    - cron: '43 2 * * *'
   workflow_dispatch:
   pull_request:
     paths:

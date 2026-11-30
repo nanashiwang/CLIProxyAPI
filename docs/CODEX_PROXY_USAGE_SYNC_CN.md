@@ -56,13 +56,15 @@
 
 ## 后续跟踪
 
-[codex-proxy-usage-monitor.yml](../.github/workflows/codex-proxy-usage-monitor.yml) 的工作流名称为 `codex-proxy-project-monitor`，每周一 UTC 02:43（北京时间 10:43）及手动运行。它只读取上游默认分支、正式 Release 和全仓提交差异，产出 Actions summary 与保留 30 天的 JSON/Markdown artifact；不写 Issue、不评论、不合并、不更新基线，也不部署。沿用已有文件名以兼容链接和调用。
+[codex-proxy-usage-monitor.yml](../.github/workflows/codex-proxy-usage-monitor.yml) 的工作流名称为 `codex-proxy-project-monitor`，每日 UTC 02:43（北京时间 10:43）及手动运行。它只读取上游默认分支、正式 Release 和全仓提交差异，产出 Actions summary 与保留 30 天的 JSON/Markdown artifact；不写 Issue、不评论、不合并、不更新基线，也不部署。沿用已有文件名以兼容链接和调用。
 
-检查分为三层：报告的 `review` 对比全仓基线与当前 HEAD，不按用量路径过滤；`feature_review` 对比原有 `reviewed_commit`，只判断登记功能范围；`features` 则逐项对比其 `adapted_commit`，未适配时对比候选 `source_commit` 并明确标注“尚未适配”。全仓有变化不会自动把登记功能都标记为需要移植。
+日报的 `previous_day` 按北京时间昨日 00:00（含）至今日 00:00（不含）收集默认分支提交和正式 Release，分别采用提交者时间和发布时间。
+
+累计审查分为三层：报告的 `review` 对比全仓基线与当前 HEAD，不按用量路径过滤；`feature_review` 对比原有 `reviewed_commit`，只判断登记功能范围；`features` 则逐项对比其 `adapted_commit`，未适配时对比候选 `source_commit` 并明确标注“尚未适配”。全仓有变化不会自动把登记功能都标记为需要移植。
 
 正式 Release 与全仓 Release 基线单独比较，即使 HEAD 和净文件差异没有变化，新 Release 仍令顶层 `review_required` 为真，并在 Markdown 报告中明确展示前后版本。Release 推进不会自动提高任何功能的适配状态。净文件差异为空但存在新提交（例如变更后又回退）时，也保留全仓审查信号。
 
-配套定期 AI 检查安排在每周一北京时间 10:50，结合上述报告评估整个项目更新是否适合迁移。评估包括新能力、修复和依赖闭包，保留 CPA 已有语义；不自动合并或部署。无需跟踪所有 Issue、PR 评论。
+配套定期 AI 检查安排在每天北京时间 10:50，结合上述报告评估昨日更新是否适合迁移。评估包括新能力、修复和依赖闭包，保留 CPA 已有语义；不自动合并或部署。无需跟踪所有 Issue、PR 评论。
 
 GitHub 比较结果可能最多返回 300 个文件；达到这一界限、历史分叉或响应不完整时，报告要求完整人工复核。API 失败会使 workflow 失败，不能伪装成“没有变化”。重命名同时匹配旧路径，避免文件迁移漏报。
 
@@ -115,7 +117,7 @@ python3 .github/scripts/codex-proxy-usage-monitor.py --output-dir /tmp/cpa-codex
 - 原有历史或缺失数据保持未采集；不自动补造 IP、User-Agent 或传输方式。未定价费用仍为未知。
 - 脱敏诊断导出保持明确字段白名单，排除 IP、User-Agent 和其他客户端身份信息；完整统计备份仍用于管理员迁移，不视作脱敏诊断。
 
-本项已通过 Go 全量测试、相关 race 检查、管理 API 二进制冒烟、React 544 项测试和桌面/390px 暗色与亮色浏览器验证。来源清单单独记录本项的适配基线；每周全项目跟踪保持不变。新增列不改变路由、传输超时、计费或账号租约规则。
+本项已通过 Go 全量测试、相关 race 检查、管理 API 二进制冒烟、React 544 项测试和桌面/390px 暗色与亮色浏览器验证。来源清单单独记录本项的适配基线。新增列不改变路由、传输超时、计费或账号租约规则。
 
 ## 2026-10-17 适配记录
 
