@@ -16,6 +16,8 @@ Responses forwards repeated `x-codex-exclude` values. Account and model override
 
 A stream error and a session disconnect can report the same upstream 429 after output has reached the client. Both use the downstream writer’s existing close ownership. Handler cleanup waits for the subscriber to finish its terminal frame and only interrupts that write on downstream cancellation. An unconditional socket close during cleanup can truncate the winning write and leave the client with EOF.
 
+The Responses handler snapshots the authenticated caller scope at upgrade and replaces it on successful per-turn authentication. Home can still update the usage principal. Request metadata and interceptor hooks both read the same captured scope, including an explicitly empty scope. This adapts router-for-me/CLIProxyAPI commit c023f9f50 to the existing execution metadata contract.
+
 ## Alternatives considered
 
 Replacing totals changes historical reports and billing interpretation. Inferring cancellation from running diagnostic snapshots misclassifies observations captured before completion. Copying Rust storage or scheduling would duplicate CPA ownership. Keeping a fixed size boundary cannot use larger upstream connections. Unbounded monitoring retries hide outages. Retrying after a TCP reset or the first metadata frame risks duplicate generation. Comparing the first exclusion value would silently retain stale response fields when later values change.

@@ -14,6 +14,8 @@ The OpenAI-compatible executor already rejects Responses streams that end withou
 
 Classify the executor's locally synthesized missing-terminal-frame error with a typed marker. Preserve that classification through `resultErrorFromError`, stop fallback for the accepted generation, and skip credential cooldown. Keep the public 502 response and existing partial output behavior.
 
+Kimi Chat streams use the same typed truncation marker when EOF arrives without a finish reason or completion marker. The error wraps io.ErrUnexpectedEOF for callers that inspect its cause. A canceled delivery records failure with the observed usage. Gemini and Vertex Interactions keep clean EOF handling for their final buffered event, and discard a partial event on scanner failure.
+
 ## Alternatives considered
 
 - **Keep treating the failure as a generic 502** — rejected because it can replay an already accepted generation and penalize the wrong credential.

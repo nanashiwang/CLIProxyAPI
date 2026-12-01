@@ -95,6 +95,22 @@ func TestRequestExecutionMetadataIncludesHashedCallerScope(t *testing.T) {
 	}
 }
 
+func TestCapturedWebsocketScopeSurvivesHomeUsageIdentity(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+	ctx := context.WithValue(context.Background(), "gin", c)
+	for _, principal := range []string{"upgrade-key", "rotated-key", ""} {
+		scope := coresession.CallerScope(principal)
+		c.Set(WebsocketCallerScopeKey, scope)
+		c.Set("userApiKey", "home-usage-identity")
+		meta := requestExecutionMetadata(ctx)
+		got, present := meta[coreexecutor.CallerScopeMetadataKey]
+		if present != (scope != "") || (present && got != scope) {
+			t.Fatalf("expected captured scope %q, got %v", scope, got)
+		}
+	}
+}
+
 func TestRequestExecutionMetadataTraceCallbackWebsocketDetection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

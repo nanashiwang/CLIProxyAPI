@@ -431,9 +431,16 @@ func enrichContextWithSessionHierarchy(ctx context.Context, headers http.Header,
 	return EnrichContextWithSessionHierarchy(ctx, headers, payload, metadata)
 }
 
+// WebsocketCallerScopeKey records the frontend-authenticated scope for the current turn.
+const WebsocketCallerScopeKey = "cliproxy.websocket_caller_scope"
+
 func requestCallerScope(ginCtx *gin.Context) string {
 	if ginCtx == nil {
 		return ""
+	}
+	if value, captured := ginCtx.Get(WebsocketCallerScopeKey); captured {
+		scope, _ := value.(string)
+		return scope
 	}
 	value, exists := ginCtx.Get("userApiKey")
 	if !exists || value == nil {
