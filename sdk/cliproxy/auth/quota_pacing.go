@@ -94,7 +94,7 @@ type pacedDelta struct {
 	amount int64
 }
 
-func quotaPacingShares(auths []*Auth, ids []string, weights []int64, now time.Time) []int64 {
+func quotaPacingShares(auths []*Auth, ids []string, weights []int64, now time.Time, divisors []int64) []int64 {
 	active := false
 	for _, a := range auths {
 		if a != nil && a.quotaPace.active {
@@ -102,11 +102,12 @@ func quotaPacingShares(auths []*Auth, ids []string, weights []int64, now time.Ti
 			break
 		}
 	}
-	if !active {
+	if !active && divisors == nil {
 		return nil
 	}
 	shares := make([]int64, len(ids))
-	var sum int64
+	var sum float64
+	effective := make([]float64, len(ids))
 	for i, a := range auths {
 		if a == nil {
 			continue
@@ -119,16 +120,20 @@ func quotaPacingShares(auths []*Auth, ids []string, weights []int64, now time.Ti
 			continue
 		}
 		quarters, _ := a.quotaPace.at(now)
-		shares[j] = weights[j] * quarters
-		sum += shares[j]
+		effective[j] = float64(weights[j] * quarters)
+		if divisors != nil {
+			effective[j] /= float64(divisors[j])
+		}
+		sum += effective[j]
 	}
 	if sum <= 0 {
 		return nil
 	}
-	var cumulative, allocated int64
-	for i, w := range shares {
+	var cumulative float64
+	var allocated int64
+	for i, w := range effective {
 		cumulative += w
-		next := int64(math.Round(float64(cumulative) / float64(sum) * float64(pacedCreditUnit)))
+		next := int64(math.Round(cumulative / sum * float64(pacedCreditUnit)))
 		shares[i] = next - allocated
 		allocated = next
 	}

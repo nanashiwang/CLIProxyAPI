@@ -734,6 +734,43 @@
       "validation": [
         "Registry source and refresh tests; CPA uses in-memory catalogs."
       ]
+    },
+    {
+      "id": "recent-model-load-routing",
+      "title": "Account concurrency and recent per-model starts in weighted routing",
+      "status": "adapted",
+      "source_commit": "d4d1114e73e3dc607458ada16bfdf84e7bbcd2b3",
+      "adapted_commit": "d4d1114e73e3dc607458ada16bfdf84e7bbcd2b3",
+      "watch_paths": [
+        "backend/crates/gateway-core/src/account/selection.rs",
+        "backend/crates/gateway-core/tests/account/smart_scheduling.rs"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/sdk/cliproxy/auth",
+        "Cli-Proxy-API-Management-Center/src/features/routing"
+      ],
+      "validation": [
+        "Bounded-window, pin, Home, same-model and routing-board tests."
+      ]
+    },
+    {
+      "id": "upstream-retry-wait-in-records",
+      "title": "Observed upstream retry wait in usage rows and details",
+      "status": "adapted",
+      "source_commit": "95d545a7d8e411527fabd0ccf83c27c5efdfd6fb",
+      "adapted_commit": "95d545a7d8e411527fabd0ccf83c27c5efdfd6fb",
+      "watch_paths": [
+        "frontend/src/components/usage-records-table/**",
+        "backend/crates/gateway-api/src/admin/observability/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/runtime/executor/helps",
+        "CLIProxyAPI/internal/usage",
+        "Cli-Proxy-API-Management-Center/src/features/usage"
+      ],
+      "validation": [
+        "Parser, failure attribution, list/import/detail API and browser checks."
+      ]
     }
   ],
   "review_notes": [

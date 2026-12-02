@@ -110,10 +110,11 @@ const FailureForceCooldownCode = "force_cooldown"
 
 // Failure holds HTTP failure metadata for an upstream request attempt.
 type Failure struct {
-	Origin     string
-	Category   string
-	StatusCode int
-	Body       string
+	UpstreamRetryAfterSeconds *int64 `json:"upstream_retry_after_seconds,omitempty"`
+	Origin                    string
+	Category                  string
+	StatusCode                int
+	Body                      string
 	// Code carries structured failure classification (e.g. FailureStreamTruncatedCode)
 	// across usage sinks so downstream schedulers do not treat locally
 	// synthesized statuses as received upstream refusals.

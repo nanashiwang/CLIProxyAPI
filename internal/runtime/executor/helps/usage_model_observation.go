@@ -28,6 +28,7 @@ func (r *UsageReporter) resetModelObservation() uint64 {
 	defer r.modelMu.Unlock()
 	r.modelGeneration++
 	r.upstreamHTTPStatus = 0
+	r.upstreamRetryAfterSeconds = nil
 	r.timing = &usage.ResponseTiming{}
 	r.upstreamModel, r.responseModel, r.responseSource = r.expectedUpstreamModel, "", ""
 	r.responseModelFinal.Store(false)

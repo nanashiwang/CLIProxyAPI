@@ -72,8 +72,15 @@ func (h *Handler) ConfigV8(c *gin.Context) {
 					routing = emptyYAMLMappingNode()
 					setYAMLMappingValue(root, "routing", routing)
 				}
-				if routing.Kind == yaml.MappingNode && yamlMappingValue(routing, "quota-pacing") == nil {
-					setYAMLMappingValue(routing, "quota-pacing", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+				if routing.Kind == yaml.MappingNode {
+					for _, key := range []string{"quota-pacing", "recent-model-load"} {
+						if yamlMappingValue(routing, key) == nil {
+							setYAMLMappingValue(routing, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+						}
+					}
+					if yamlMappingValue(routing, "session-affinity-rebind-on-models") == nil {
+						setYAMLMappingValue(routing, "session-affinity-rebind-on-models", &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"})
+					}
 				}
 			}
 		}

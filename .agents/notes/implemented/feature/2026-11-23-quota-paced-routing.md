@@ -28,3 +28,5 @@ New allocations can respond to short and weekly quota differences. Strong sessio
 ## Verification
 
 The [replay](../../implemented/testing/2026-11-23-quota-routing-replay.md) measures tradeoffs. Focused tests exercise config reload, scope, sticky compensation, regular and affinity selection, large pools and rollback across an observation change. The management smoke script reads, enables, scopes and disables the field through v8.
+
+With recent-model-load enabled, the same reservation engine also divides each eligible weight by one plus active account executions and recent starts on the requested model. Each term caps at 16, with at most 4,096 credential/model histories across one minute. This opt-in local adjustment reuses execution accounting and does not alter admission, sticky picks or Home scheduling. The hot-reloadable per-model affinity list uses canonical model names and preserves existing bindings. Tests cover pinned picks, alternating models, scoped credit fallback, eviction, expiry and Home.

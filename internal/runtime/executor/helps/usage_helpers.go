@@ -31,57 +31,58 @@ import (
 )
 
 type UsageReporter struct {
-	timing                *usage.ResponseTiming
-	diagnosticContext     context.Context
-	provider              string
-	executorType          string
-	model                 string
-	alias                 string
-	requestedModel        string
-	clientMetadata        usage.ClientRequestMetadata
-	modelMu               sync.RWMutex
-	modelGeneration       uint64
-	upstreamHTTPStatus    int
-	expectedUpstreamModel string
-	upstreamModel         string
-	upstreamTransport     string
-	responseModel         string
-	responseSource        string
-	responseRank          uint8
-	authID                string
-	authIndex             string
-	authMu                sync.RWMutex
-	accessTokenHash       string
-	authType              string
-	apiKey                string
-	source                string
-	reasoning             string
-	serviceTier           string
-	generate              bool
-	requestedAt           time.Time
-	quotaHeadersMu        sync.RWMutex
-	quotaHeaders          http.Header
-	quotaObserver         func(http.Header)
-	ttftMu                sync.RWMutex
-	ttft                  time.Duration
-	ttftStart             time.Time
-	ttftSet               bool
-	once                  sync.Once
-	requestID             string
-	traceID               string
-	selectionID           string
-	homeSelection         *usage.HomeSelection
-	baseURL               string
-	requestScopedRules    []internalconfig.RequestScopedErrorRule
-	accessProvider        string
-	isNativeKey           bool
-	sessionID             string
-	parentSessionID       string
-	effectiveServiceTier  string
-	stream                bool
-	firstPacketDuration   time.Duration
-	firstPacketSet        bool
-	responseModelFinal    atomic.Bool
+	timing                    *usage.ResponseTiming
+	diagnosticContext         context.Context
+	provider                  string
+	executorType              string
+	model                     string
+	alias                     string
+	requestedModel            string
+	clientMetadata            usage.ClientRequestMetadata
+	modelMu                   sync.RWMutex
+	modelGeneration           uint64
+	upstreamRetryAfterSeconds *int64
+	upstreamHTTPStatus        int
+	expectedUpstreamModel     string
+	upstreamModel             string
+	upstreamTransport         string
+	responseModel             string
+	responseSource            string
+	responseRank              uint8
+	authID                    string
+	authIndex                 string
+	authMu                    sync.RWMutex
+	accessTokenHash           string
+	authType                  string
+	apiKey                    string
+	source                    string
+	reasoning                 string
+	serviceTier               string
+	generate                  bool
+	requestedAt               time.Time
+	quotaHeadersMu            sync.RWMutex
+	quotaHeaders              http.Header
+	quotaObserver             func(http.Header)
+	ttftMu                    sync.RWMutex
+	ttft                      time.Duration
+	ttftStart                 time.Time
+	ttftSet                   bool
+	once                      sync.Once
+	requestID                 string
+	traceID                   string
+	selectionID               string
+	homeSelection             *usage.HomeSelection
+	baseURL                   string
+	requestScopedRules        []internalconfig.RequestScopedErrorRule
+	accessProvider            string
+	isNativeKey               bool
+	sessionID                 string
+	parentSessionID           string
+	effectiveServiceTier      string
+	stream                    bool
+	firstPacketDuration       time.Duration
+	firstPacketSet            bool
+	responseModelFinal        atomic.Bool
 }
 
 type usageExecutor interface {
@@ -503,6 +504,10 @@ func (r *UsageReporter) observeResponseForGeneration(resp *http.Response, genera
 	r.modelMu.Lock()
 	if generation == r.modelGeneration {
 		r.upstreamHTTPStatus = resp.StatusCode
+		r.upstreamRetryAfterSeconds = nil
+		if resp.StatusCode >= 400 {
+			r.upstreamRetryAfterSeconds = observedRetryAfterSeconds(resp.Header.Get("Retry-After"), time.Now())
+		}
 	}
 	r.modelMu.Unlock()
 	usage.ObserveDiagnosticEvent(r.diagnosticContext, "upstream_headers")
@@ -931,12 +936,18 @@ func (r *UsageReporter) buildRecordForModel(model string, detail usage.Detail, f
 
 func (r *UsageReporter) failFromErrors(ctx context.Context, errs ...error) usage.Failure {
 	fail := failFromErrorsWithRules(r.requestScopedErrorRules(), errs...)
-	if fail.Origin != "" || r == nil {
+	if r == nil {
 		return fail
 	}
 	r.modelMu.RLock()
 	status := r.upstreamHTTPStatus
+	if status >= 400 && status == fail.StatusCode && (fail.Origin == "" || fail.Origin == "upstream_response") {
+		fail.UpstreamRetryAfterSeconds = r.upstreamRetryAfterSeconds
+	}
 	r.modelMu.RUnlock()
+	if fail.Origin != "" {
+		return fail
+	}
 	if status >= 400 && status == fail.StatusCode {
 		fail.Origin = "upstream_response"
 	}

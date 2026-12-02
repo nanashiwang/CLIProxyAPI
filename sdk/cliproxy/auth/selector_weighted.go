@@ -359,7 +359,12 @@ func (s *WeightedRoundRobinSelector) reservePoolScoped(route string, priority in
 }
 
 func (s *WeightedRoundRobinSelector) reservePoolScopedAt(route string, priority int, transportClass string, available []*Auth, weights []int64, ids []string, authID string, now time.Time) (*Auth, *weightedReservation) {
-	shares := quotaPacingShares(available, ids, weights, now)
+	var divisors []int64
+	if w := s.modelLoad.Load(); w != nil {
+		divisors = w.divisors(route, ids, now)
+		route = "\x00recent-model-load\x00" + route
+	}
+	shares := quotaPacingShares(available, ids, weights, now, divisors)
 	if shares != nil {
 		route = "\x00quota-pacing\x00" + route
 	}

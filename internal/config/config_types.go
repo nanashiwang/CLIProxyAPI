@@ -614,6 +614,8 @@ type QuotaExceeded struct {
 
 // RoutingConfig configures how credentials are selected for requests.
 type RoutingConfig struct {
+	// RecentModelLoad adjusts weighted routing using local occupancy and recent starts for the routed model.
+	RecentModelLoad bool `yaml:"recent-model-load,omitempty" json:"recent-model-load,omitempty"`
 	// QuotaPacing adjusts local weighted dispatch using fresh Codex OAuth quota windows.
 	QuotaPacing     bool   `yaml:"quota-pacing,omitempty" json:"quota-pacing,omitempty"`
 	QuotaPacingPool string `yaml:"quota-pacing-pool,omitempty" json:"quota-pacing-pool,omitempty"`
@@ -655,6 +657,12 @@ type RoutingConfig struct {
 	//     keep the binding and return the error (or retry the same credential) instead.
 	// Ignored when SessionAffinity is false.
 	SessionAffinityRebindOn string `yaml:"session-affinity-rebind-on,omitempty" json:"session-affinity-rebind-on,omitempty"`
+
+	// SessionAffinityRebindOnModels lists models that always use the "never" rebind policy
+	// regardless of SessionAffinityRebindOn. Unlisted models keep the global policy.
+	// Matching ignores case and thinking suffixes (e.g. "claude-fable-5-2(high)" matches
+	// "claude-fable-5-2"). Empty by default. Ignored when SessionAffinity is false.
+	SessionAffinityRebindOnModels []string `yaml:"session-affinity-rebind-on-models,omitempty" json:"session-affinity-rebind-on-models,omitempty"`
 }
 
 // OAuthModelAlias defines a model ID alias for a specific channel.

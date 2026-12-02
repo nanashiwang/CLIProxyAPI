@@ -7,10 +7,12 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -40,6 +42,7 @@ type RoundRobinSelector struct {
 
 // WeightedRoundRobinSelector provides smooth weighted round-robin selection.
 type WeightedRoundRobinSelector struct {
+	modelLoad  atomic.Pointer[modelLoadWindow]
 	mu         sync.Mutex
 	states     map[[32]byte]*weightedPoolState
 	stateCount int
@@ -1228,12 +1231,13 @@ func availabilityBlock(unavailable, quotaExceeded bool, nextRetryAfter, nextReco
 // It extracts session ID from multiple sources and maintains session-to-auth
 // mappings with automatic failover when the bound auth becomes unavailable.
 type SessionAffinitySelector struct {
-	fallback          Selector
-	cache             *SessionCache
-	matcher           *cliproxysession.MerklePrefixMatcher
-	subagentAffinity  bool
-	rebindOnQuotaOnly bool
-	rebindOnNever     bool
+	fallback            Selector
+	cache               *SessionCache
+	matcher             *cliproxysession.MerklePrefixMatcher
+	subagentAffinity    bool
+	rebindOnQuotaOnly   bool
+	rebindOnNever       bool
+	rebindOnNeverModels atomic.Pointer[map[string]struct{}]
 }
 
 const (
@@ -1256,6 +1260,91 @@ func normalizeSessionAffinityRebindOn(value string) string {
 	default:
 		return SessionAffinityRebindOnAny
 	}
+}
+
+// NormalizeSessionAffinityRebindOnModels normalizes, deduplicates, and sorts
+// model names for per-model session-affinity "never" rebind overrides.
+func NormalizeSessionAffinityRebindOnModels(models []string) []string {
+	if len(models) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(models))
+	out := make([]string, 0, len(models))
+	for _, model := range models {
+		key := canonicalModelLookupKey(model)
+		if key == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, key)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return out
+}
+
+func buildSessionAffinityRebindOnModelsSet(models []string) *map[string]struct{} {
+	normalized := NormalizeSessionAffinityRebindOnModels(models)
+	if len(normalized) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(normalized))
+	for _, modelKey := range normalized {
+		set[modelKey] = struct{}{}
+	}
+	return &set
+}
+
+// SetRebindOnModels atomically replaces the per-model "never" rebind list
+// while preserving active session bindings.
+func (s *SessionAffinitySelector) SetRebindOnModels(models []string) {
+	if s == nil {
+		return
+	}
+	s.rebindOnNeverModels.Store(buildSessionAffinityRebindOnModelsSet(models))
+}
+
+func (s *SessionAffinitySelector) isPerModelRebindNever(model string) bool {
+	if s == nil {
+		return false
+	}
+	modelsPtr := s.rebindOnNeverModels.Load()
+	if modelsPtr == nil || len(*modelsPtr) == 0 {
+		return false
+	}
+	key := canonicalModelLookupKey(model)
+	if key == "" {
+		return false
+	}
+	_, ok := (*modelsPtr)[key]
+	return ok
+}
+
+func (s *SessionAffinitySelector) rebindNeverForModel(model string) bool {
+	if s == nil {
+		return false
+	}
+	if s.rebindOnNever {
+		return true
+	}
+	return s.isPerModelRebindNever(model)
+}
+
+func sessionAffinityResultModel(res Result) string {
+	if res.Options.Metadata != nil {
+		if raw, ok := res.Options.Metadata[cliproxyexecutor.SessionAffinityModelMetadataKey].(string); ok && strings.TrimSpace(raw) != "" {
+			return raw
+		}
+	}
+	if strings.TrimSpace(res.RouteModel) != "" {
+		return res.RouteModel
+	}
+	return res.Model
 }
 
 type sessionAffinityTransientAuthIDsKey struct{}
@@ -1354,7 +1443,7 @@ func isStateBlockedByQuotaOrAuth(unavailable bool, quota QuotaState, nextRetryAf
 }
 
 func (s *SessionAffinitySelector) shouldPreserveBindingWhenUnavailable(ctx context.Context, candidates []*Auth, model, authID string, now time.Time) bool {
-	if s == nil || (!s.rebindOnQuotaOnly && !s.rebindOnNever) || authID == "" {
+	if s == nil || (!s.rebindOnQuotaOnly && !s.rebindNeverForModel(model)) || authID == "" {
 		return false
 	}
 	if ctx != nil {
@@ -1395,6 +1484,7 @@ type SessionAffinityConfig struct {
 	TTL              time.Duration
 	SubagentAffinity *bool
 	RebindOn         string
+	RebindOnModels   []string
 }
 
 // NewSessionAffinitySelector creates a new session-aware selector.
@@ -1418,7 +1508,7 @@ func NewSessionAffinitySelectorWithConfig(cfg SessionAffinityConfig) *SessionAff
 		subagentAffinity = *cfg.SubagentAffinity
 	}
 	rebindMode := normalizeSessionAffinityRebindOn(cfg.RebindOn)
-	return &SessionAffinitySelector{
+	selector := &SessionAffinitySelector{
 		fallback:          cfg.Fallback,
 		cache:             NewSessionCache(cfg.TTL),
 		matcher:           cliproxysession.NewMerklePrefixMatcher(cfg.TTL),
@@ -1426,6 +1516,8 @@ func NewSessionAffinitySelectorWithConfig(cfg SessionAffinityConfig) *SessionAff
 		rebindOnQuotaOnly: rebindMode == SessionAffinityRebindOnQuota,
 		rebindOnNever:     rebindMode == SessionAffinityRebindOnNever,
 	}
+	selector.SetRebindOnModels(cfg.RebindOnModels)
+	return selector
 }
 
 // Trees returns a backward-compatible in-memory session tree store.
@@ -1516,7 +1608,7 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 	// A single availability pass serves both lookups: the bound credential is validated against
 	// every priority tier, while the fallback selector keeps seeing only the highest tier.
 	available, err := getSelectorAvailableAuthsAcrossPriorities(ctx, availabilityCandidates, provider, model, now)
-	if err != nil && !s.rebindOnNever {
+	if err != nil && !s.rebindNeverForModel(model) {
 		return nil, err
 	}
 	fallbackAuths := highestPriorityAuths(available)
@@ -1563,7 +1655,7 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 				return s.pickWithAffinityReservation(ctx, provider, model, opts, available, auth, &reservation)
 			}
 		}
-		if s.rebindOnNever {
+		if s.rebindNeverForModel(model) {
 			bind(cachedAuthID, false)
 			errBound := s.unavailableBoundAuthError(ctx, availabilityCandidates, model, cachedAuthID, now)
 			entry.Infof("session-affinity: cache hit but bound auth unavailable, refusing failover | session=%s bound_auth=%s code=%s provider=%s model=%s", truncateSessionID(primaryID), cachedAuthID, errBound.Code, provider, model)
@@ -1628,7 +1720,7 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 					}
 				}
 			}
-			if !isSubagent && !isFork && s.rebindOnNever {
+			if !isSubagent && !isFork && s.rebindNeverForModel(model) {
 				bind(cachedAuthID, false)
 				errBound := s.unavailableBoundAuthError(ctx, availabilityCandidates, model, cachedAuthID, now)
 				entry.Infof("session-affinity: fallback cache hit but bound auth unavailable, refusing failover | session=%s fallback=%s bound_auth=%s code=%s provider=%s model=%s", truncateSessionID(primaryID), truncateSessionID(fallbackID), cachedAuthID, errBound.Code, provider, model)
@@ -1697,7 +1789,7 @@ func (s *SessionAffinitySelector) pickLCP(ctx context.Context, provider, model s
 	}
 	now := time.Now()
 	available, errAvailable := getSelectorAvailableAuthsAcrossPriorities(ctx, availabilityCandidates, provider, model, now)
-	if errAvailable != nil && !s.rebindOnNever {
+	if errAvailable != nil && !s.rebindNeverForModel(model) {
 		return nil, true, errAvailable
 	}
 
@@ -1744,7 +1836,7 @@ func (s *SessionAffinitySelector) pickLCP(ctx context.Context, provider, model s
 			picked, errPick := s.pickWithAffinityReservation(ctx, provider, model, opts, available, auth, reservation)
 			return picked, true, errPick
 		}
-		if !match.IsFork && s.rebindOnNever {
+		if !match.IsFork && s.rebindNeverForModel(model) {
 			if bindRes := s.matcher.BindFingerprintsWithContext(namespace, fingerprints, tailFingerprints, envDigest, minPrefixLength, match.AuthID); bindRes.SessionID != "" {
 				opts.Metadata[cliproxyexecutor.LCPAffinitySessionIDMetadataKey] = bindRes.SessionID
 				opts.Metadata[cliproxyexecutor.CanonicalSessionIDMetadataKey] = bindRes.SessionID
@@ -2116,7 +2208,7 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
 		// selected credential is unhealthy, so preserve both explicit and LCP bindings.
 		return
 	}
-	if !res.Success && (s.rebindOnNever || (s.rebindOnQuotaOnly && !shouldRebindSessionAffinityOnError(res.Error))) {
+	if !res.Success && (s.rebindNeverForModel(sessionAffinityResultModel(res)) || (s.rebindOnQuotaOnly && !shouldRebindSessionAffinityOnError(res.Error))) {
 		// Under session-affinity-rebind-on: never (or quota on transient failures),
 		// keep the session bound to its original credential.
 		return

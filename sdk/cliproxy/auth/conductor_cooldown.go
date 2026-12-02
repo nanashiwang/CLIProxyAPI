@@ -177,6 +177,7 @@ func (m *Manager) setConfigSnapshotLocked(cfg *internalconfig.Config) bool {
 	}
 	cfg.AccountPoolPolicy = cfg.CompileAccountPoolPolicy()
 	m.runtimeConfig.Store(cfg)
+	m.configureRecentModelLoad(cfg.Routing.RecentModelLoad && !cfg.Home.Enabled)
 	clearedCooldowns := m.clearDisabledCooldownStates(cfg)
 	if clearedCooldowns && oldCooldownStore != nil {
 		m.mu.Lock()

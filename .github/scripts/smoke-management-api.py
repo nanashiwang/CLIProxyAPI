@@ -72,8 +72,11 @@ def main():
                 normalized = get('config')
                 assert all(key in normalized for key in ('server', 'management', 'access')), 'v7 YAML must load through the v8 configuration contract'
                 assert normalized['routing']['quota-pacing'] is False
-                request('config', 'PATCH', {'routing': {'strategy': 'weighted-round-robin', 'quota-pacing': True, 'quota-pacing-pool': 'pilot'}})
+                assert normalized['routing']['recent-model-load'] is False
+                assert normalized['routing']['session-affinity-rebind-on-models'] == []
+                request('config', 'PATCH', {'routing': {'strategy': 'weighted-round-robin', 'quota-pacing': True, 'quota-pacing-pool': 'pilot', 'recent-model-load': True, 'session-affinity-rebind-on-models': ['test-model']}})
                 routing = get('config')['routing']
+                assert routing['recent-model-load'] is True and routing['session-affinity-rebind-on-models'] == ['test-model']
                 assert routing['quota-pacing'] is True and routing['quota-pacing-pool'] == 'pilot'
                 request('config', 'PATCH', {'routing': {'quota-pacing': False, 'quota-pacing-pool': ''}})
                 assert get('config')['routing']['quota-pacing'] is False
@@ -160,6 +163,7 @@ def verify_usage_insights(request):
                 "user_agent": "CPA-Usage-Smoke/1.0" if index == 0 else "CPA-Usage-Smoke/2.0",
             })
     records[0]["timing"] = {"first_byte_ms": 100, "first_output_ms": 350, "first_text_ms": 400, "upstream_response_ms": 800}
+    records[1]["upstream_retry_after_seconds"] = 17
     imported = request("usage/import", "POST", {
         "version": 2,
         "usage": {"apis": {"smoke": {"models": {"smoke-model": {"details": records}}}}},
@@ -204,6 +208,8 @@ def verify_usage_insights(request):
         raise RuntimeError("model matching must compare sent and returned models, not the client alias")
     if second["items"][0].get("model_match") != "mismatch":
         raise RuntimeError("usage model mismatch was not preserved")
+    assert filtered["items"][0]["upstream_retry_after_seconds"] == 17
+    assert request("usage/records/" + filtered["items"][0]["id"])["upstream_retry_after_seconds"] == 17
     returned = request("usage/records?range=24h&search=returned-model")
     if returned.get("total") != 1:
         raise RuntimeError("usage search must find the upstream reported model")

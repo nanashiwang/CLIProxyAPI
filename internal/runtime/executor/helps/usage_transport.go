@@ -2,7 +2,9 @@ package helps
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 )
@@ -52,4 +54,22 @@ func (r *UsageReporter) observeUpstreamTransport(transport string, generation ui
 		r.upstreamTransport = transport
 		usage.ObserveDiagnosticTransport(r.diagnosticContext, transport)
 	}
+}
+
+// observedRetryAfterSeconds decodes the upstream Retry-After at response time.
+func observedRetryAfterSeconds(raw string, observed time.Time) *int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if n, err := strconv.ParseUint(raw, 10, 53); err == nil {
+		seconds := int64(n)
+		return &seconds
+	}
+	deadline, err := http.ParseTime(raw)
+	if err != nil {
+		return nil
+	}
+	seconds := max(int64(0), deadline.Unix()-observed.Unix())
+	return &seconds
 }

@@ -2313,3 +2313,27 @@ func TestFailureOriginRequiresCurrentAttemptEvidence(t *testing.T) {
 		t.Fatal("local rejection lost")
 	}
 }
+
+func TestUpstreamRetryAfterFollowsFailingExchange(t *testing.T) {
+	r := &UsageReporter{}
+	failure := usageResponseBodyError{status: 429}
+	r.observeResponseForGeneration(&http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"0"}}}, 0)
+	f := r.failFromErrors(t.Context(), failure)
+	if f.UpstreamRetryAfterSeconds == nil || *f.UpstreamRetryAfterSeconds != 0 {
+		t.Fatal(f)
+	}
+	if f := r.failFromErrors(t.Context(), usageResponseBodyError{status: 503}); f.UpstreamRetryAfterSeconds != nil {
+		t.Fatal("mismatched response")
+	}
+	r.BeginModelObservation(nil)
+	if f := r.failFromErrors(t.Context(), failure); f.UpstreamRetryAfterSeconds != nil {
+		t.Fatal("stale delay")
+	}
+	now := time.Unix(1000000, 0).UTC()
+	if n := observedRetryAfterSeconds(now.Add(time.Minute).Format(http.TimeFormat), now); n == nil || *n != 60 {
+		t.Fatal(n)
+	}
+	if observedRetryAfterSeconds("-1", now) != nil || observedRetryAfterSeconds("invalid", now) != nil {
+		t.Fatal("invalid delay")
+	}
+}

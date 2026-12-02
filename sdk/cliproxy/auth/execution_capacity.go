@@ -120,6 +120,9 @@ func (m *Manager) executeObserved(ctx context.Context, executor ProviderExecutor
 	}
 	_, end := m.executionActivity(auth.ID)
 	defer end()
+	if w := m.modelLoad.Load(); w != nil {
+		w.record(auth.ID, canonicalModelLookupKey(requestedModelAliasFromOptions(opts, req.Model)), time.Now())
+	}
 	ctx = usage.StartDiagnosticAttempt(ctx, auth.Provider, auth.ID, req.Model)
 	result, err := executor.Execute(ctx, auth, req, opts)
 	usage.FinishDiagnosticAttempt(ctx, err)
@@ -132,6 +135,9 @@ func (m *Manager) executeStreamObserved(ctx context.Context, executor ProviderEx
 		return nil, err
 	}
 	observe, end := m.executionActivity(auth.ID)
+	if w := m.modelLoad.Load(); w != nil {
+		w.record(auth.ID, canonicalModelLookupKey(requestedModelAliasFromOptions(opts, req.Model)), time.Now())
+	}
 	ctx = usage.StartDiagnosticAttempt(ctx, auth.Provider, auth.ID, req.Model)
 	result, err := executor.ExecuteStream(core.WithExecutionActivity(ctx, observe), auth, req, opts)
 	if err != nil || result == nil || result.Chunks == nil {

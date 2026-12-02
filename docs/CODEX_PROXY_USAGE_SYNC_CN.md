@@ -126,3 +126,8 @@ python3 .github/scripts/codex-proxy-usage-monitor.py --output-dir /tmp/cpa-codex
 ## 2026-11-17 增量适配
 
 新增服务健康口径、握手声明的 WebSocket 消息限额，以及结构化停止重试信号。具体来源、语义差异与验证见 [本次说明](CODEX_PROXY_NOV17_CN.md)。只登记这三项已适配来源，不推进全仓跟踪起点或全仓已审查范围。监控对 GitHub 500/502/503/504、超时和部分短暂连接错误最多尝试三次，间隔 1、2 秒；权限错误及其他永久错误立即失败，最终失败仍会报告。
+
+## 近期模型负载与上游等待时间
+
+- 参考 [d4d1114](https://github.com/zyycn/codex-proxy-rs/commit/d4d1114e73e3dc607458ada16bfdf84e7bbcd2b3)，在 CPA 本地加权轮询中使用账号并发与同模型近一分钟的请求量。鉴权、租约、固定会话和 Home 沿用各自的调度规则。
+- 参考 [95d545a](https://github.com/zyycn/codex-proxy-rs/commit/95d545a7d8e411527fabd0ccf83c27c5efdfd6fb)，使用列表及详情复用同一条失败记录上的上游等待秒数。没有匹配响应头的记录保留空值。

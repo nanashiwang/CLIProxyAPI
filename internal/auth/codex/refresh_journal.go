@@ -22,6 +22,8 @@ import (
 // Implementations must atomically create claims in the authoritative store, not
 // a disposable local mirror. Receipts contain credentials and require the same
 // protection as the credential store. Complete is called only by the claimant.
+// RefreshClaim may return a *RefreshPreSendError only when it knows no claim
+// exists in the store; all other claim errors fail closed as outcome unknown.
 const PendingRefreshReceipt = `{"stage":"pending"}`
 
 type RefreshJournal interface {
@@ -134,6 +136,9 @@ func journalRefresh[T any](ctx context.Context, journal RefreshJournal, clientID
 	key := refreshGrantKey(clientID, grant)
 	claimed, errClaim := journal.RefreshClaim(ctx, key)
 	if errClaim != nil {
+		if IsRefreshPreSendError(errClaim) {
+			return zero, errClaim
+		}
 		return zero, &RefreshOutcomeUnknownError{Stage: "claim", Cause: errClaim}
 	}
 	if !claimed {

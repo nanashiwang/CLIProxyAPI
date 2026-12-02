@@ -81,6 +81,7 @@ type TokenStats struct {
 
 // RequestDetail stores one persisted request event without secrets or failure bodies.
 type RequestDetail struct {
+	UpstreamRetryAfterSeconds   *int64                    `json:"upstream_retry_after_seconds,omitempty"`
 	FailureCode                 string                    `json:"failure_code,omitempty"`
 	FailureCategory             string                    `json:"failure_category,omitempty"`
 	ErrorOrigin                 string                    `json:"error_origin,omitempty"`
@@ -1205,6 +1206,7 @@ func eventFromRecord(ctx context.Context, record coreusage.Record) storedEvent {
 		API:     apiIdentifier(record.APIKey, endpoint, provider),
 		Model:   model,
 		Detail: RequestDetail{
+			UpstreamRetryAfterSeconds:   record.Fail.UpstreamRetryAfterSeconds,
 			FailureCode:                 recordFailureCode(record.Fail),
 			FailureCategory:             record.Fail.Category,
 			ErrorOrigin:                 record.Fail.Origin,
@@ -1248,6 +1250,9 @@ func eventFromRecord(ctx context.Context, record coreusage.Record) storedEvent {
 }
 
 func normalizeStoredEvent(event storedEvent) storedEvent {
+	if delay := event.Detail.UpstreamRetryAfterSeconds; !event.Detail.Failed || (delay != nil && *delay < 0) {
+		event.Detail.UpstreamRetryAfterSeconds = nil
+	}
 	if !event.Detail.Failed {
 		event.Detail.ErrorOrigin = ""
 		event.Detail.FailureCode = ""

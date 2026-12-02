@@ -191,6 +191,7 @@ type resultPolicyHolder struct {
 
 // Manager orchestrates auth lifecycle, selection, execution, and persistence.
 type Manager struct {
+	modelLoad                 atomic.Pointer[modelLoadWindow]
 	executionMu               sync.Mutex
 	executionActive           map[string]int64
 	poolLeaseRuntime          poolLeaseRuntime
