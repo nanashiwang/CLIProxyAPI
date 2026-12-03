@@ -29,6 +29,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	log "github.com/sirupsen/logrus"
+	"golang.org/x/sync/semaphore"
 )
 
 const (
@@ -129,17 +130,17 @@ func websocketClosePayloadForUpstreamError(err error) (bool, []byte) {
 }
 
 type responsesWebsocketWriter struct {
-	conn    *websocket.Conn
-	writeMu sync.Mutex
-	closing atomic.Bool
+	conn      *websocket.Conn
+	writeSlot *semaphore.Weighted
+	closing   atomic.Bool
 }
 
 func newResponsesWebsocketWriter(conn *websocket.Conn) *responsesWebsocketWriter {
-	return &responsesWebsocketWriter{conn: conn}
+	return &responsesWebsocketWriter{conn: conn, writeSlot: semaphore.NewWeighted(1)}
 }
 
 // closeForUpstreamError sends a best-effort close frame without waiting behind
-// an active downstream writer. If a data or Ping write already owns writeMu,
+// an active downstream writer. If a data or Ping write already owns the write slot,
 // the connection is closed immediately so the blocked writer and session can exit.
 func (w *responsesWebsocketWriter) closeForUpstreamError(err error) (bool, error) {
 	if w == nil || w.conn == nil {
@@ -152,10 +153,10 @@ func (w *responsesWebsocketWriter) closeForUpstreamError(err error) (bool, error
 	if !w.closing.CompareAndSwap(false, true) {
 		return true, nil
 	}
-	if !w.writeMu.TryLock() {
+	if !w.writeSlot.TryAcquire(1) {
 		return true, w.conn.Close()
 	}
-	defer w.writeMu.Unlock()
+	defer w.writeSlot.Release(1)
 
 	errWrite := w.conn.WriteControl(websocket.CloseMessage, payload, time.Time{})
 	errClose := w.conn.Close()
@@ -182,13 +183,13 @@ func (w *responsesWebsocketWriter) writePing() error {
 	if w.closing.Load() {
 		return websocket.ErrCloseSent
 	}
-	if !w.writeMu.TryLock() {
+	if !w.writeSlot.TryAcquire(1) {
 		if w.closing.Load() {
 			return websocket.ErrCloseSent
 		}
 		return nil
 	}
-	defer w.writeMu.Unlock()
+	defer w.writeSlot.Release(1)
 	if w.closing.Load() {
 		return websocket.ErrCloseSent
 	}
@@ -201,6 +202,9 @@ func (w *responsesWebsocketWriter) keepAlive(ctx context.Context, cancel context
 
 func (w *responsesWebsocketWriter) keepAliveWithPredicate(ctx context.Context, cancel context.CancelCauseFunc, intervals <-chan time.Duration, shouldPing func() bool) {
 	if errPing := runResponsesWebsocketKeepAliveWithTicker(ctx, intervals, shouldPing, w.writePing, nil); errPing != nil {
+		if errors.Is(errPing, websocket.ErrCloseSent) && w.closing.Load() {
+			return
+		}
 		cancel(errPing)
 		_, _ = w.closeWithoutError()
 	}
@@ -288,10 +292,10 @@ func (w *responsesWebsocketWriter) closeWithCloseFrame(closeCode int, closeReaso
 	if !w.closing.CompareAndSwap(false, true) {
 		return false, nil
 	}
-	if !w.writeMu.TryLock() {
+	if !w.writeSlot.TryAcquire(1) {
 		return false, w.conn.Close()
 	}
-	defer w.writeMu.Unlock()
+	defer w.writeSlot.Release(1)
 
 	closePayload := websocket.FormatCloseMessage(closeCode, truncateWebsocketCloseReason(closeReason, wsCloseReasonMaxBytes))
 	errWrite := w.conn.WriteControl(websocket.CloseMessage, closePayload, time.Time{})
@@ -313,10 +317,18 @@ func (w *responsesWebsocketWriter) closeWithPayloadAndCloseFrame(payload []byte,
 	if !w.closing.CompareAndSwap(false, true) {
 		return false, nil
 	}
-	if !w.writeMu.TryLock() {
-		return false, w.conn.Close()
+	if !w.writeSlot.TryAcquire(1) {
+		// A peer can already have read the preceding frame while the data
+		// writer is still returning. Let that write finish before the quota
+		// or overload frame. A stalled writer is interrupted on expiry.
+		wait, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		err := w.writeSlot.Acquire(wait, 1)
+		cancel()
+		if err != nil {
+			return false, w.conn.Close()
+		}
 	}
-	defer w.writeMu.Unlock()
+	defer w.writeSlot.Release(1)
 
 	if hook := responsesWebsocketBeforeTerminalWriteHook.Load(); hook != nil && *hook != nil {
 		(*hook)()

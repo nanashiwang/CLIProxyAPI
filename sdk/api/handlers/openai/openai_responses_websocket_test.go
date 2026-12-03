@@ -319,9 +319,9 @@ func TestResponsesWebsocketWriterCloseDoesNotWaitForActiveDataWriter(t *testing.
 		}
 		writer := newResponsesWebsocketWriter(conn)
 
-		// Holding writeMu models a data writer blocked inside WriteMessage. The
+		// Holding the write slot models a data writer blocked inside WriteMessage. The
 		// upstream-close path must hard-close the socket instead of waiting for it.
-		writer.writeMu.Lock()
+		_ = writer.writeSlot.Acquire(context.Background(), 1)
 		closeDone := make(chan error, 1)
 		go func() {
 			matched, errClose := writer.closeForUpstreamError(&websocket.CloseError{
@@ -336,10 +336,10 @@ func TestResponsesWebsocketWriterCloseDoesNotWaitForActiveDataWriter(t *testing.
 
 		select {
 		case errClose := <-closeDone:
-			writer.writeMu.Unlock()
+			writer.writeSlot.Release(1)
 			serverErrCh <- errClose
 		case <-time.After(time.Second):
-			writer.writeMu.Unlock()
+			writer.writeSlot.Release(1)
 			serverErrCh <- errors.New("close waited behind active data writer")
 		}
 	}))
@@ -372,7 +372,7 @@ func TestResponsesWebsocketGenericDisconnectDoesNotWaitForActiveDataWriter(t *te
 		}
 		writer := newResponsesWebsocketWriter(conn)
 
-		writer.writeMu.Lock()
+		_ = writer.writeSlot.Acquire(context.Background(), 1)
 		closeDone := make(chan struct{})
 		go func() {
 			writer.closeForUpstreamDisconnect(&websocket.CloseError{
@@ -384,10 +384,10 @@ func TestResponsesWebsocketGenericDisconnectDoesNotWaitForActiveDataWriter(t *te
 
 		select {
 		case <-closeDone:
-			writer.writeMu.Unlock()
+			writer.writeSlot.Release(1)
 			serverErrCh <- nil
 		case <-time.After(time.Second):
-			writer.writeMu.Unlock()
+			writer.writeSlot.Release(1)
 			serverErrCh <- errors.New("generic disconnect waited behind active data writer")
 		}
 	}))
@@ -3392,6 +3392,64 @@ func TestResponsesWebsocketCleanupPreservesPendingDisconnectFrame(t *testing.T) 
 		}
 		synctest.Wait()
 		_, frame, err := conn.ReadMessage()
+		if err != nil || ojson.GetBytes(frame, "status").Int() != http.StatusTooManyRequests {
+			t.Fatalf("terminal frame = %s, err = %v, want 429", frame, err)
+		}
+	})
+}
+
+type delayedCreatedWriteConn struct {
+	net.Conn
+	resume <-chan struct{}
+}
+
+func (c delayedCreatedWriteConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	if err == nil && bytes.Contains(b, []byte("response.created")) {
+		<-c.resume
+	}
+	return n, err
+}
+
+// Pause the data write after its bytes reach the peer but before Write returns.
+func TestResponsesWebsocketQuotaFrameFollowsInFlightData(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer func() { _ = client.Close() }()
+		defer func() { _ = server.Close() }()
+		resume := make(chan struct{})
+		resumeWrite := sync.OnceFunc(func() { close(resume) })
+		defer resumeWrite()
+		ready := make(chan *websocket.Conn, 1)
+		go func() {
+			req, err := http.ReadRequest(bufio.NewReader(server))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			conn, err := responsesWebsocketUpgrader.Upgrade(newHijackableWebsocketResponseWriter(delayedCreatedWriteConn{server, resume}), req, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			ready <- conn
+		}()
+		dialer := websocket.Dialer{NetDial: func(_, _ string) (net.Conn, error) { return client, nil }}
+		downstream, _, err := dialer.Dial("ws://pipe/v1/responses", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer := newResponsesWebsocketWriter(<-ready)
+		created := []byte(`{"type":"response.created"}`)
+		go func() { _ = writeResponsesWebsocketPayload(writer, nil, created, time.Now()) }()
+		_, frame, err := downstream.ReadMessage()
+		if err != nil || !bytes.Equal(frame, created) {
+			t.Fatalf("first frame = %s, err = %v, want response.created", frame, err)
+		}
+		go writer.closeForUpstreamDisconnect(websocketPinnedFailoverStatusError{status: http.StatusTooManyRequests, msg: "quota exceeded"})
+		synctest.Wait()
+		resumeWrite()
+		_, frame, err = downstream.ReadMessage()
 		if err != nil || ojson.GetBytes(frame, "status").Int() != http.StatusTooManyRequests {
 			t.Fatalf("terminal frame = %s, err = %v, want 429", frame, err)
 		}
@@ -7685,17 +7743,17 @@ func TestResponsesWebsocketWriterWritePing(t *testing.T) {
 
 		writer := newResponsesWebsocketWriter(conn)
 		// A background Ping must skip rather than block behind an active data write.
-		writer.writeMu.Lock()
+		_ = writer.writeSlot.Acquire(context.Background(), 1)
 		pingDone := make(chan error, 1)
 		go func() { pingDone <- writer.writePing() }()
 		select {
 		case errPing := <-pingDone:
-			writer.writeMu.Unlock()
+			writer.writeSlot.Release(1)
 			if errPing != nil {
 				t.Errorf("writePing() while data write active = %v, want nil", errPing)
 			}
 		case <-time.After(time.Second):
-			writer.writeMu.Unlock()
+			writer.writeSlot.Release(1)
 			<-pingDone
 			t.Error("Ping waited for the data write mutex")
 			return

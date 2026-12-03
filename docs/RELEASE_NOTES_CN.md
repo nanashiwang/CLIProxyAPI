@@ -3,3 +3,4 @@
 - Antigravity 额度回退优先选择已绑定且仍有资格的账号。Devin 可按模型执行额度冷却。Claude OAuth 凭证在 v8 提供套餐字段，自定义 Claude 端点的本地计数支持 system 消息。
 - Gemini 和 Antigravity Interactions 保留上游响应 ID，区分工具等待、截断和失败。修复会话前缀匹配对工具内容、签名和长系统提示的处理。
 - 可选启用 Codex Responses SSE 的跨轮连接复用。近期已完成的对话前缀完全匹配时只发送新增输入，减少长会话重复上传。
+- 修复 WebSocket 客户端已收到响应首帧、随后却只看到断连的竞态。上游返回 429 时可收到限流详情，写入持续阻塞时连接仍会释放。

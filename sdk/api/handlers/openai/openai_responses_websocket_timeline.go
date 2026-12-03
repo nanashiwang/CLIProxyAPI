@@ -2,6 +2,7 @@ package openai
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -298,8 +299,8 @@ func writeResponsesWebsocketPayload(writer *responsesWebsocketWriter, wsTimeline
 	if writer == nil || writer.conn == nil {
 		return fmt.Errorf("responses websocket: writer is nil")
 	}
-	writer.writeMu.Lock()
-	defer writer.writeMu.Unlock()
+	_ = writer.writeSlot.Acquire(context.Background(), 1)
+	defer writer.writeSlot.Release(1)
 	if writer.closing.Load() {
 		return websocket.ErrCloseSent
 	}
