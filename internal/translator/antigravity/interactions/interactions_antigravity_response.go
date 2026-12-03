@@ -13,20 +13,22 @@ import (
 )
 
 type antigravityToInteractionsStreamState struct {
-	Started         bool
-	Finished        bool
-	Completed       bool
-	Done            bool
-	ActiveStepOpen  bool
-	PendingUsage    ojson.Result
-	HasPendingUsage bool
-	UsageAfterSeen  bool
-	ID              string
-	StepID          string
-	ActiveStepType  string
-	ActiveStepIndex int
-	StepIndex       int
-	ToolNameMap     map[string]string
+	Started          bool
+	Finished         bool
+	Completed        bool
+	Done             bool
+	ActiveStepOpen   bool
+	PendingUsage     ojson.Result
+	HasPendingUsage  bool
+	UsageAfterSeen   bool
+	ID               string
+	StepID           string
+	ActiveStepType   string
+	ActiveStepIndex  int
+	StepIndex        int
+	ToolNameMap      map[string]string
+	LastFinishReason string
+	HasFunctionCall  bool
 }
 
 func ConvertAntigravityResponseToInteractions(ctx context.Context, modelName string, originalRequestRawJSON, requestRawJSON, rawJSON []byte, param *any) [][]byte {
@@ -65,6 +67,9 @@ func ConvertAntigravityResponseToInteractions(ctx context.Context, modelName str
 			continue
 		}
 		if !st.Started {
+			if rid := antigravityResponseID(root); rid != "" {
+				st.ID = strings.Clone(rid)
+			}
 			out = appendAntigravityInteractionsCreated(out, st, modelName)
 			out = appendAntigravityInteractionsStatusUpdate(out, st)
 			st.Started = true
@@ -73,8 +78,11 @@ func ConvertAntigravityResponseToInteractions(ctx context.Context, modelName str
 			out = appendAntigravityPartToInteractionsStream(out, st, part)
 			return true
 		})
-		finishReason := root.Get("candidates.0.finishReason")
-		hasFinish := finishReason.Exists() && strings.TrimSpace(finishReason.String()) != ""
+		finishReason := antigravityFinishReason(root)
+		hasFinish := finishReason != ""
+		if hasFinish {
+			st.LastFinishReason = strings.Clone(finishReason)
+		}
 		frameHasUsage := hasAntigravityStreamUsage(root)
 		if frameHasUsage {
 			st.PendingUsage = ojson.Parse(strings.Clone(root.Raw))
@@ -109,21 +117,26 @@ func ConvertAntigravityResponseToInteractionsNonStream(ctx context.Context, mode
 	root := unwrapAntigravityResponse(util.ParseGJSONBytesNoCopy(rawJSON))
 	root = restoreInteractionsFunctionNames(root, util.DisambiguatedToolNameMap(originalRequestRawJSON))
 	outDoc := ojson.NewDoc([]byte(`{"id":"","object":"interaction","status":"completed","model":"","steps":[]}`))
-	id := root.Get("responseId").String()
+	id := antigravityResponseID(root)
 	if id == "" {
 		id = fmt.Sprintf("interaction_%d", time.Now().UnixNano())
 	}
 	_ = outDoc.Set("id", id)
 	_ = outDoc.Set("model", modelName)
 	var steps [][]byte
+	hasFunctionCall := false
 	root.Get("candidates.0.content.parts").ForEach(func(_, part ojson.Result) bool {
 		for _, step := range antigravityPartToInteractionsSteps(part) {
 			if len(step) > 0 {
+				if ojson.GetBytesNoCopy(step, "type").String() == "function_call" {
+					hasFunctionCall = true
+				}
 				steps = append(steps, step)
 			}
 		}
 		return true
 	})
+	_ = outDoc.Set("status", interactionsStatusFromAntigravityFinishReason(antigravityFinishReason(root), hasFunctionCall))
 	if len(steps) > 0 {
 		translatorcommon.SetRawArrayItemsDoc(outDoc, "steps", steps)
 	}
@@ -231,6 +244,7 @@ func appendAntigravityInteractionsCompleted(out [][]byte, st *antigravityToInter
 	_ = completedDoc.Set("interaction.created", now)
 	_ = completedDoc.Set("interaction.updated", now)
 	_ = completedDoc.Set("interaction.model", modelName)
+	_ = completedDoc.Set("interaction.status", interactionsStatusFromAntigravityFinishReason(st.LastFinishReason, st.HasFunctionCall))
 	if root.Exists() {
 		setInteractionsStreamUsageFromAntigravityDoc(completedDoc, "interaction.usage", root)
 	}
@@ -307,8 +321,9 @@ func appendAntigravityPartToInteractionsStream(out [][]byte, st *antigravityToIn
 		out = append(out, translatorcommon.SSEEventData("step.delta", deltaDoc.Bytes()))
 		return appendAntigravityThoughtSignature(out, st, part)
 	}
-	if fc := part.Get("functionCall"); fc.Exists() {
+	if fc := part.Get("functionCall"); fc.Exists() && strings.TrimSpace(fc.Get("name").String()) != "" {
 		out = appendAntigravityThoughtSignature(out, st, part)
+		st.HasFunctionCall = true
 		out = ensureAntigravityInteractionsStep(out, st, "function_call", fc)
 		deltaDoc := ojson.NewDoc([]byte(`{"index":0,"delta":{"arguments":"","type":"arguments_delta"},"event_type":"step.delta"}`))
 		_ = deltaDoc.Set("index", st.ActiveStepIndex)
@@ -350,7 +365,7 @@ func appendAntigravityThoughtSignature(out [][]byte, st *antigravityToInteractio
 
 func antigravityPartToInteractionsSteps(part ojson.Result) [][]byte {
 	sig := antigravityThoughtSignature(part)
-	if fc := part.Get("functionCall"); fc.Exists() {
+	if fc := part.Get("functionCall"); fc.Exists() && strings.TrimSpace(fc.Get("name").String()) != "" {
 		var steps [][]byte
 		if sig != "" {
 			steps = append(steps, antigravityThoughtStepJSON(sig, ""))
@@ -588,4 +603,34 @@ func antigravityThoughtSignature(part ojson.Result) string {
 		}
 	}
 	return ""
+}
+
+func antigravityResponseID(root ojson.Result) string {
+	if id := strings.TrimSpace(root.Get("responseId").String()); id != "" {
+		return id
+	}
+	return strings.TrimSpace(root.Get("response_id").String())
+}
+
+func antigravityFinishReason(root ojson.Result) string {
+	if fr := strings.TrimSpace(root.Get("candidates.0.finishReason").String()); fr != "" {
+		return fr
+	}
+	return strings.TrimSpace(root.Get("candidates.0.finish_reason").String())
+}
+
+func interactionsStatusFromAntigravityFinishReason(finishReason string, hasFunctionCall bool) string {
+	switch strings.ToUpper(strings.TrimSpace(finishReason)) {
+	case "", "STOP":
+		if hasFunctionCall {
+			return "requires_action"
+		}
+		return "completed"
+	case "MAX_TOKENS":
+		return "incomplete"
+	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL":
+		return "failed"
+	default:
+		return "completed"
+	}
 }

@@ -74,3 +74,6 @@ Additional November 17 behavior references:
 CPA preserves its own retained-record accounting, Go executor, account-pool
 admission, leases, cooling and no-replay delivery boundaries.
 See docs/CODEX_PROXY_NOV17_CN.md for the selective adaptation.
+
+December 2 transport behavior reference:
+  d185a639a98a57328d0e623d8c0284bc8293c7c1 (incremental SSE history over pooled WebSockets)

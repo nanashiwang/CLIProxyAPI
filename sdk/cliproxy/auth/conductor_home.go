@@ -1361,14 +1361,19 @@ func (m *Manager) findAllAntigravityCreditsCandidateAuths(ctx context.Context, r
 	pinnedAuthID := pinnedAuthIDFromMetadata(opts.Metadata)
 	selectionModel := authSelectionModelFromOptions(opts, routeModel)
 	var candidates []creditsCandidateEntry
+	var preferredAuthID string
 	m.mu.RLock()
-	if affinity, ok := m.selector.(*SessionAffinitySelector); ok && affinity != nil && affinity.rebindNeverForModel(selectionModel) {
-		if boundAuthID, okBound := affinity.boundAuthForRequest([]string{"antigravity"}, selectionModel, opts); okBound {
-			if pinnedAuthID != "" && pinnedAuthID != boundAuthID {
-				m.mu.RUnlock()
-				return nil, nil
+	if affinity, ok := m.selector.(*SessionAffinitySelector); ok && affinity != nil {
+		if bound, found := affinity.boundAuthForRequest([]string{"antigravity"}, selectionModel, opts); found {
+			if affinity.rebindNeverForModel(selectionModel) {
+				if pinnedAuthID != "" && pinnedAuthID != bound {
+					m.mu.RUnlock()
+					return nil, nil
+				}
+				pinnedAuthID = bound
+			} else if pinnedAuthID == "" {
+				preferredAuthID = bound
 			}
-			pinnedAuthID = boundAuthID
 		}
 	}
 	for _, auth := range m.auths {
@@ -1424,7 +1429,20 @@ func (m *Manager) findAllAntigravityCreditsCandidateAuths(ctx context.Context, r
 	sort.Slice(unknown, func(i, j int) bool {
 		return unknown[i].auth.ID < unknown[j].auth.ID
 	})
-	return append(known, unknown...), nil
+	ordered := append(known, unknown...)
+	if preferredAuthID != "" {
+		for i := range ordered {
+			if ordered[i].auth.ID == preferredAuthID {
+				if i > 0 {
+					preferred := ordered[i]
+					copy(ordered[1:i+1], ordered[0:i])
+					ordered[0] = preferred
+				}
+				break
+			}
+		}
+	}
+	return ordered, nil
 }
 
 type creditsCandidateEntry struct {

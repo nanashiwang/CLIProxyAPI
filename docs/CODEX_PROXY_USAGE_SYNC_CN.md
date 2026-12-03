@@ -64,7 +64,7 @@
 
 正式 Release 与全仓 Release 基线单独比较，即使 HEAD 和净文件差异没有变化，新 Release 仍令顶层 `review_required` 为真，并在 Markdown 报告中明确展示前后版本。Release 推进不会自动提高任何功能的适配状态。净文件差异为空但存在新提交（例如变更后又回退）时，也保留全仓审查信号。
 
-配套定期 AI 检查安排在每天北京时间 10:50，结合上述报告评估昨日更新是否适合迁移。评估包括新能力、修复和依赖闭包，保留 CPA 已有语义；不自动合并或部署。无需跟踪所有 Issue、PR 评论。
+配套定期 AI 检查安排在每天北京时间 10:50，结合上述报告评估昨日更新是否适合迁移。适用改动直接融合，保留 CPA 的权限、租约、冷却与计量语义，按项目规则测试、提交并发布。生产部署按用户指令执行。无需跟踪所有 Issue、PR 评论。
 
 GitHub 比较结果可能最多返回 300 个文件；达到这一界限、历史分叉或响应不完整时，报告要求完整人工复核。API 失败会使 workflow 失败，不能伪装成“没有变化”。重命名同时匹配旧路径，避免文件迁移漏报。
 
@@ -131,3 +131,7 @@ python3 .github/scripts/codex-proxy-usage-monitor.py --output-dir /tmp/cpa-codex
 
 - 参考 [d4d1114](https://github.com/zyycn/codex-proxy-rs/commit/d4d1114e73e3dc607458ada16bfdf84e7bbcd2b3)，在 CPA 本地加权轮询中使用账号并发与同模型近一分钟的请求量。鉴权、租约、固定会话和 Home 沿用各自的调度规则。
 - 参考 [95d545a](https://github.com/zyycn/codex-proxy-rs/commit/95d545a7d8e411527fabd0ccf83c27c5efdfd6fb)，使用列表及详情复用同一条失败记录上的上游等待秒数。没有匹配响应头的记录保留空值。
+
+## Codex 长对话增量传输
+
+参考 [d185a639](https://github.com/zyycn/codex-proxy-rs/commit/d185a639a98a57328d0e623d8c0284bc8293c7c1)。在启用 WebSocket 的凭证上，可设置 `upstream.codex.sse-websocket-continuation: true`。经过认证且带有 Session-Id 或 Session_id 的 Responses SSE 请求可以复用账号选定后的连接。只有同一连接上已完成的输出和下一轮请求前缀一致才传增量。连接池忙、无会话标识或启用了自定义载荷规则时走既有 HTTP 路径。

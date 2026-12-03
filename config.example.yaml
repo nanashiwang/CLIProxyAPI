@@ -467,6 +467,8 @@ upstream:
     # Enable permessage-deflate compression on Codex WebSocket connections
     # (upstream and downstream) after negotiation. Default: true.
     websocket-compression: true
+    # Reuse upstream sockets for authenticated Responses SSE with an explicit session header.
+    sse-websocket-continuation: false
     # Disable forcing the official Codex User-Agent and Originator headers on HTTP/SSE and WebSocket requests.
     disable-codex-cloaking: false
     # Hold back the frames that carry nothing the client has seen - the handshake (response.created,
@@ -1308,6 +1310,10 @@ oauth:
 
     # Devin provider behavior.
     # devin:
+    #   # When true, scope Devin daily/weekly usage quota cooldowns to the requested model rather
+    #   # than cooling down the entire credential across all sibling models (allows unmetered/free
+    #   # models to keep serving when metered quota is exhausted). Default: false.
+    #   model-level-cooling: false
     #   sensitive-words:             # optional: words to remove matching lines in system prompts
     #     - "API"
     #     - "proxy"

@@ -66,3 +66,22 @@ func TestCodexWebsocketCompressionConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestV8SSEContinuationConfig(t *testing.T) {
+	for _, tc := range []struct {
+		raw     string
+		enabled bool
+	}{
+		{"{}", false},
+		{"upstream:\n  codex:\n    sse-websocket-continuation: true", true},
+		{"upstream:\n  codex:\n    sse-websocket-continuation: false", false},
+	} {
+		var cfg Config
+		if err := yaml.Unmarshal([]byte(tc.raw), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Codex.SSEWebsocketContinuation != tc.enabled || cfg.ForAPIKey().Codex.SSEWebsocketContinuation != tc.enabled {
+			t.Fatalf("unexpected SSE continuation setting for %q", tc.raw)
+		}
+	}
+}

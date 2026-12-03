@@ -945,3 +945,12 @@ func TestBuildConfigChangeDetails_SensitivePatternsReplace(t *testing.T) {
 		t.Fatalf("expected no diff between nil and empty SensitivePatternsReplace slices, got %v", noDiff)
 	}
 }
+
+func TestBuildConfigChangeDetails_DevinModelLevelCooling(t *testing.T) {
+	oldCfg := &config.Config{}
+	newCfg := &config.Config{
+		Devin: config.DevinConfig{ModelLevelCooling: true},
+	}
+	changes := BuildConfigChangeDetails(oldCfg, newCfg)
+	expectContains(t, changes, "devin.model-level-cooling: false -> true")
+}

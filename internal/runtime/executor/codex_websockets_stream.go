@@ -94,7 +94,15 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 	executionSessionID := executionSessionIDFromOptions(opts)
 	var sess *codexWebsocketSession
 	isEphemeralSession := false
-	if executionSessionID != "" {
+	poolKey := e.ssePoolKey(ctx, auth, req, opts)
+	if poolKey != "" {
+		sess = e.acquireSSESession(poolKey)
+		if sess == nil {
+			delegatedHTTP = true
+			return e.CodexExecutor.ExecuteStream(ctx, auth, req, opts)
+		}
+		executionSessionID = poolKey
+	} else if executionSessionID != "" {
 		sess = e.getOrCreateSession(executionSessionID)
 		if sess != nil {
 			sess.reqMu.Lock()
@@ -112,7 +120,11 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 	streamSessionLocked := sess != nil && !isEphemeralSession
 	unlockStreamSession := func() {
 		if sess != nil && streamSessionLocked {
-			sess.reqMu.Unlock()
+			if poolKey != "" {
+				e.releaseSSESession(sess)
+			} else {
+				sess.reqMu.Unlock()
+			}
 			streamSessionLocked = false
 		}
 	}
@@ -129,7 +141,9 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 		AuthType:  authType,
 		AuthValue: authValue,
 	}
-	helps.RecordAPIWebsocketRequest(ctx, e.cfg, wsReqLog)
+	if poolKey == "" {
+		helps.RecordAPIWebsocketRequest(ctx, e.cfg, wsReqLog)
+	}
 
 	var conn *websocket.Conn
 	var closer *websocketConnectionCloser
@@ -227,6 +241,16 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 	}
 	restoreMultiAgentV2 := !multiAgentV2Conflict && (optimizeMultiAgentV2 || sess.isMultiAgentV2Optimized(conn))
 
+	var historyTurn *codexSSETurn
+	if poolKey != "" {
+		var wireBody []byte
+		wireBody, historyTurn = sess.prepareSSETurn(conn, wsReqBody)
+		if !bytes.Equal(wireBody, wsReqBody) {
+			wsReqBody = wireBody
+			wsReqLog.Body = wireBody
+		}
+		helps.RecordAPIWebsocketRequest(ctx, e.cfg, wsReqLog)
+	}
 	reporter.BeginModelObservation(wsReqBody)
 	reporter.ObserveUpstreamTransport("ws")
 	if sess != nil && !isEphemeralSession && cliproxyexecutor.DownstreamWebsocket(ctx) {
@@ -252,7 +276,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 				sess.markTerminalError(conn, errSend)
 				e.invalidateUpstreamConn(sess, conn, "send_error", errSend)
 				sess.clearActive(conn, readCh)
-				sess.reqMu.Unlock()
+				unlockStreamSession()
 				return nil, errSend
 			}
 		}
@@ -260,17 +284,17 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 			if cliproxyexecutor.RequiredUpstreamWebsocket(ctx) {
 				e.invalidateUpstreamConnWithoutDisconnectNotify(sess, conn, "send_error", errSend)
 				sess.clearActive(conn, readCh)
-				sess.reqMu.Unlock()
-				if !shouldRetryCodexWebsocketSend(errSend) {
+				unlockStreamSession()
+				if poolKey != "" || !shouldRetryCodexWebsocketSend(errSend) {
 					return nil, errSend
 				}
 				usage.ObserveDiagnosticEvent(ctx, "replay_required")
 				return nil, cliproxyexecutor.NewUpstreamWebsocketReplayRequiredError()
 			}
 			e.invalidateUpstreamConn(sess, conn, "send_error", errSend)
-			if !shouldRetryCodexWebsocketSend(errSend) {
+			if poolKey != "" || !shouldRetryCodexWebsocketSend(errSend) {
 				sess.clearActive(conn, readCh)
-				sess.reqMu.Unlock()
+				unlockStreamSession()
 				return nil, errSend
 			}
 
@@ -279,7 +303,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 			if errDialRetry != nil || connRetry == nil {
 				_ = recordWebsocketDialRetryFailure(ctx, e.cfg, wsReqLog, respHSRetry, errDialRetry)
 				sess.clearActive(conn, readCh)
-				sess.reqMu.Unlock()
+				unlockStreamSession()
 				return nil, errDialRetry
 			}
 			previousConn, previousReadCh := conn, readCh
@@ -287,7 +311,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 			closer = closerRetry
 			if errBind := sess.bindExecutionLifecycle(opts, conn, closer, req.Model); errBind != nil {
 				clearRetryActiveState(sess, previousConn, previousReadCh)
-				sess.reqMu.Unlock()
+				unlockStreamSession()
 				closeWebsocketAfterBindFailure(sess, conn, closer)
 				return nil, errBind
 			}
@@ -318,7 +342,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 				}
 				e.invalidateUpstreamConn(sess, conn, "send_error", errSendRetry)
 				sess.clearActive(conn, readCh)
-				sess.reqMu.Unlock()
+				unlockStreamSession()
 				return nil, errSendRetry
 			}
 			wsReqBody = wsReqBodyRetry
@@ -573,6 +597,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 			}
 
 			eventType := ojson.GetBytesNoCopy(payload, "type").String()
+			historyTurn.observe(sess, conn, eventType, payload)
 			isTerminalEvent := eventType == "response.completed" || eventType == "response.done" || eventType == "response.incomplete" || eventType == "response.failed" || eventType == "error"
 			if isTerminalEvent {
 				usage.ObserveDiagnosticEvent(ctx, "buffer_terminal")
@@ -853,6 +878,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 			}
 
 			eventType := ojson.GetBytesNoCopy(payload, "type").String()
+			historyTurn.observe(sess, conn, eventType, payload)
 			isTerminalEvent := eventType == "response.completed" || eventType == "response.done" || eventType == "response.incomplete" || eventType == "response.failed" || eventType == "error"
 			if helps.HasMeaningfulCodexOutputDelta(payload) {
 				sawOutputDelta = true

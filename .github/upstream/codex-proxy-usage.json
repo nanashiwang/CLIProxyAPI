@@ -7,7 +7,7 @@
   "repository_tracking_release": "v3.10.0",
   "repository_reviewed_commit": null,
   "repository_reviewed_release": null,
-  "repository_tracking_notes": "Track all default-branch source, fixes, features, dependencies, documentation, CI and formal release changes from this starting point. The starting commit was reviewed only for the registered usage features; no whole-repository review is claimed. Daily AI review of the previous Shanghai calendar day decides whether to adapt changes without automatic merging or deployment.",
+  "repository_tracking_notes": "Track all default-branch source, fixes, features, dependencies, documentation, CI and formal release changes from this starting point. The starting commit was reviewed only for the registered usage features; no whole-repository review is claimed. Daily AI review of the previous Shanghai calendar day integrates applicable updates under CPA release rules.",
   "review_notes_scope": "registered_usage_features_only",
   "reviewed_commit": "7f320797a06226d01ca77d1ff73980a843ee3efb",
   "reviewed_on": "2026-09-19",
@@ -770,6 +770,23 @@
       ],
       "validation": [
         "Parser, failure attribution, list/import/detail API and browser checks."
+      ]
+    },
+    {
+      "id": "codex-sse-incremental-history",
+      "title": "Send verified incremental history on pooled Responses SSE connections",
+      "status": "adapted",
+      "source_commit": "d185a639a98a57328d0e623d8c0284bc8293c7c1",
+      "adapted_commit": "d185a639a98a57328d0e623d8c0284bc8293c7c1",
+      "local_areas": [
+        "CLIProxyAPI/internal/runtime/executor/codex_sse_continuation.go"
+      ],
+      "watch_paths": [
+        "backend/crates/providers/openai/src/transport/websocket/continuation.rs",
+        "backend/crates/providers/openai/src/transport/websocket/pool/**"
+      ],
+      "validation": [
+        "Go wire tests for full and incremental turns, isolated callers, changed prefixes, model and connection changes, and missing terminal output."
       ]
     }
   ],

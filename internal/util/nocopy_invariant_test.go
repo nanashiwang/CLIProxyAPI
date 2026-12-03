@@ -105,6 +105,7 @@ type reviewedInPlaceByteWrite struct {
 }
 
 var reviewedInPlaceByteWrites = map[string]reviewedInPlaceByteWrite{
+	"sdk/cliproxy/auth/conductor_home.go":                           {1, "shifts credit candidate structs in an owned slice to prefer the bound account"},
 	"internal/usage/statistics.go":                                  {1, "shifts storedEvent structs under the statistics write lock; no JSON payload bytes or string contents are mutated"},
 	"internal/kvstore/bolt_store.go":                                {1, "copies into a freshly allocated envelope before publication; no no-copy JSON result can alias the destination"},
 	"internal/translator/common/apply_patch_responses.go":           {1, "shifts [][]byte item references in a private output slice; no byte of any JSON payload is rewritten"},

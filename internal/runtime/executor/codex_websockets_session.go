@@ -54,7 +54,9 @@ func (c *websocketConnectionCloser) Close() error {
 type codexWebsocketSession struct {
 	sessionID string
 
-	reqMu sync.Mutex
+	reqMu      sync.Mutex
+	sseHistory codexSSEHistory // guarded by reqMu
+	sseIdle    *time.Timer     // guarded by the session store mutex
 
 	connMu sync.Mutex
 	// recoverTransport (under connMu): the current turn belongs to a downstream websocket,

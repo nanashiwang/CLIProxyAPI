@@ -3,6 +3,8 @@ package pluginhost
 import (
 	"context"
 	"errors"
+	"github.com/MoeForge/moego/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -359,4 +361,64 @@ func schedulerRequest(ids ...string) pluginapi.SchedulerPickRequest {
 		req.Candidates = append(req.Candidates, pluginapi.SchedulerAuthCandidate{ID: id})
 	}
 	return req
+}
+
+func TestNormalizeSchedulerResponseRejectDetails(t *testing.T) {
+	req := schedulerRequest("auth-1")
+
+	t.Run("preserves valid rejection details", func(t *testing.T) {
+		resp, ok, reason := normalizeSchedulerResponse(pluginapi.SchedulerPickResponse{
+			Handled:                 true,
+			Reject:                  true,
+			RejectCode:              " usage_limit_reached ",
+			RejectReason:            " Plan quota exhausted ",
+			RejectHTTPStatus:        http.StatusTooManyRequests,
+			RejectRetryAfterSeconds: 3600,
+			RejectBody:              json.RawMessage(" { \"error\" : { \"type\" : \"usage_limit_reached\" } } "),
+		}, req)
+		if !ok || reason != "" {
+			t.Fatalf("normalizeSchedulerResponse() = (%v, %q), want (true, empty)", ok, reason)
+		}
+		if resp.RejectHTTPStatus != http.StatusTooManyRequests {
+			t.Fatalf("RejectHTTPStatus = %d, want 429", resp.RejectHTTPStatus)
+		}
+		if resp.RejectRetryAfterSeconds != 3600 {
+			t.Fatalf("RejectRetryAfterSeconds = %d, want 3600", resp.RejectRetryAfterSeconds)
+		}
+		if string(resp.RejectBody) != `{"error":{"type":"usage_limit_reached"}}` {
+			t.Fatalf("RejectBody = %q", string(resp.RejectBody))
+		}
+	})
+
+	t.Run("drops out-of-range status, non-positive retry-after, and invalid body", func(t *testing.T) {
+		resp, ok, _ := normalizeSchedulerResponse(pluginapi.SchedulerPickResponse{
+			Handled:                 true,
+			Reject:                  true,
+			RejectHTTPStatus:        http.StatusOK,
+			RejectRetryAfterSeconds: -5,
+			RejectBody:              json.RawMessage(`["not-an-object"]`),
+		}, req)
+		if !ok {
+			t.Fatal("normalizeSchedulerResponse() ok = false, want true")
+		}
+		if resp.RejectHTTPStatus != 0 || resp.RejectRetryAfterSeconds != 0 || resp.RejectBody != nil {
+			t.Fatalf("normalized invalid fields = (%d, %d, %q), want (0, 0, nil)", resp.RejectHTTPStatus, resp.RejectRetryAfterSeconds, string(resp.RejectBody))
+		}
+	})
+
+	t.Run("clears rejection details when not rejecting", func(t *testing.T) {
+		resp, ok, _ := normalizeSchedulerResponse(pluginapi.SchedulerPickResponse{
+			Handled:                 true,
+			AuthID:                  "auth-1",
+			RejectHTTPStatus:        http.StatusTooManyRequests,
+			RejectRetryAfterSeconds: 60,
+			RejectBody:              json.RawMessage(`{"error":{"type":"stale"}}`),
+		}, req)
+		if !ok {
+			t.Fatal("normalizeSchedulerResponse() ok = false, want true")
+		}
+		if resp.RejectHTTPStatus != 0 || resp.RejectRetryAfterSeconds != 0 || resp.RejectBody != nil {
+			t.Fatalf("non-reject response leaked reject fields: %#v", resp)
+		}
+	})
 }

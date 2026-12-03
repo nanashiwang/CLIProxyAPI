@@ -1759,3 +1759,46 @@ func TestManagerSessionAffinityRebindOnModelsAntigravitySameSessionAlternatingMo
 		t.Fatalf("turn 6 listed 429 calls = (A=%d, B=%d), want (1, 0)", calls[authAID], calls[authBID])
 	}
 }
+
+// Mixed routes can temporarily use the other provider without transferring the
+// session to it. Verify both directions with real scheduler result writeback.
+func TestMixedAntigravityTransientFallbackRestoresOriginalProvider(t *testing.T) {
+	for _, primary := range []string{"antigravity", "claude"} {
+		t.Run(primary, func(t *testing.T) {
+			secondary := "claude"
+			if primary == "claude" {
+				secondary = "antigravity"
+			}
+			model := "claude-mixed-affinity-test"
+			selector := NewSessionAffinitySelectorWithConfig(SessionAffinityConfig{Fallback: &RoundRobinSelector{}, TTL: time.Hour, RebindOn: SessionAffinityRebindOnQuota})
+			defer selector.Stop()
+			m := NewManager(nil, selector, nil)
+			ctx := t.Context()
+			providers := []string{primary, secondary}
+			for i, p := range providers {
+				m.RegisterExecutor(schedulerTestExecutor{provider: p})
+				a := &Auth{ID: "mixed-affinity-" + p, Provider: p, Status: StatusActive, Attributes: map[string]string{"priority": []string{"1", "0"}[i]}}
+				if _, err := m.Register(WithSkipPersist(ctx), a); err != nil {
+					t.Fatal(err)
+				}
+				registry.GetGlobalRegistry().RegisterClient(a.ID, p, []*registry.ModelInfo{{ID: model}})
+				t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(a.ID) })
+			}
+			opts := cliproxyexecutor.Options{Metadata: map[string]any{cliproxyexecutor.DerivedSessionIDMetadataKey: "ag-mixed-test"}}
+			pick := func(want string) *Auth {
+				t.Helper()
+				a, _, _, err := m.pickNextMixed(ctx, providers, model, opts, nil)
+				if err != nil || a == nil || a.Provider != want {
+					t.Fatalf("pick = %v, %v, want %s", a, err, want)
+				}
+				return a
+			}
+			original := pick(primary)
+			m.MarkResult(ctx, Result{AuthID: original.ID, Provider: primary, Model: model, Error: &Error{HTTPStatus: 502, Message: "temporary"}, Options: opts})
+			fallback := pick(secondary)
+			m.MarkResult(ctx, Result{AuthID: fallback.ID, Provider: secondary, Model: model, Success: true, Options: opts})
+			expireSessionAffinityPriorityModelCooldown(t, m, original.ID, model)
+			pick(primary)
+		})
+	}
+}
