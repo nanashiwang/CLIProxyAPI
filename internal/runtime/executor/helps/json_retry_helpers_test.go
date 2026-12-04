@@ -15,6 +15,11 @@ func TestParseRetryDelay_Issue7565Formats(t *testing.T) {
 		wantErr bool
 	}{
 		{
+			name: "valid retry_delay follows malformed camel case",
+			body: `{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"bad","retry_delay":"1.5s"}]}}`,
+			want: 1500 * time.Millisecond,
+		},
+		{
 			name: "issue 7565 google rpc RetryInfo 2190s",
 			body: `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"2190s"}]}}`,
 			want: 2190 * time.Second,

@@ -90,6 +90,7 @@ func (e *AntigravityExecutor) buildRequestDoc(ctx context.Context, auth *cliprox
 	}
 
 	applyAntigravityNativeSignatureReplayIfNeededDoc(modelName, doc)
+	normalizeAntigravityV1InternalThinkingLevelDoc(doc)
 	helps.FinalizePayloadDoc(ctx, doc)
 	finalPayload := doc.Bytes()
 	var (
@@ -823,4 +824,32 @@ func generateStableSessionIDFromContents(contents ojson.Result) string {
 		return stableID
 	}
 	return generateSessionID()
+}
+
+func normalizeAntigravityV1InternalThinkingLevelDoc(doc *ojson.Doc) {
+	if doc == nil {
+		return
+	}
+	for _, container := range []string{"request.generationConfig", "request.generation_config"} {
+		for _, tcKey := range []string{"thinkingConfig", "thinking_config"} {
+			for _, levelKey := range []string{"thinkingLevel", "thinking_level"} {
+				path := container + "." + tcKey + "." + levelKey
+				val := doc.Get(path)
+				if val.Type != ojson.String {
+					continue
+				}
+				trimmed := strings.TrimSpace(val.Str)
+				if trimmed == "" {
+					continue
+				}
+				if code, errParse := strconv.ParseInt(trimmed, 10, 64); errParse == nil {
+					_ = doc.Set(path, code)
+					continue
+				}
+				if upper := strings.ToUpper(trimmed); val.Str != upper {
+					_ = doc.Set(path, upper)
+				}
+			}
+		}
+	}
 }

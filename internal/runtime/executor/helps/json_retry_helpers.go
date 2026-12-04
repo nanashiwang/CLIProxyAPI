@@ -86,28 +86,25 @@ func parseGoogleStructuredRetryDelay(errorBody []byte, allowZero bool) *time.Dur
 		if detail.Get("@type").String() != "type.googleapis.com/google.rpc.RetryInfo" {
 			continue
 		}
-		retryDelay := strings.TrimSpace(detail.Get("retryDelay").String())
-		if retryDelay == "" {
-			continue
-		}
-		duration, errParse := time.ParseDuration(strings.ToLower(retryDelay))
-		if errParse == nil && isValidRetryDuration(duration, allowZero) {
-			return &duration
+		if d := firstRetryDuration(detail, allowZero, "retryDelay", "retry_delay"); d != nil {
+			return d
 		}
 	}
 	for _, detail := range items {
 		if detail.Get("@type").String() != "type.googleapis.com/google.rpc.ErrorInfo" {
 			continue
 		}
-		quotaResetDelay := strings.TrimSpace(detail.Get("metadata.quotaResetDelay").String())
-		if quotaResetDelay == "" {
-			quotaResetDelay = strings.TrimSpace(detail.Get("metadata.quota_reset_delay").String())
+		if d := firstRetryDuration(detail, allowZero, "metadata.quotaResetDelay", "metadata.quota_reset_delay"); d != nil {
+			return d
 		}
-		if quotaResetDelay == "" {
-			continue
-		}
-		duration, errParse := time.ParseDuration(strings.ToLower(quotaResetDelay))
-		if errParse == nil && isValidRetryDuration(duration, allowZero) {
+	}
+	return nil
+}
+
+func firstRetryDuration(detail ojson.Result, allowZero bool, keys ...string) *time.Duration {
+	for _, key := range keys {
+		raw := strings.TrimSpace(detail.Get(key).String())
+		if duration, errParse := time.ParseDuration(strings.ToLower(raw)); errParse == nil && isValidRetryDuration(duration, allowZero) {
 			return &duration
 		}
 	}

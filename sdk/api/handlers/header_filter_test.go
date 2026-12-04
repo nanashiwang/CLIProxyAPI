@@ -57,3 +57,25 @@ func TestFilterUpstreamHeaders_ReturnsNilWhenAllHeadersBlocked(t *testing.T) {
 		t.Fatalf("expected nil when all headers are filtered, got %#v", filtered)
 	}
 }
+
+func TestRequestIDUsesOnlyCurrentVisibleHeaders(t *testing.T) {
+	h := http.Header{}
+	h.Set("X-MS-Request-Id", "ms")
+	h.Set("X-OpenAI-Request-Id", "openai")
+	h.Set("X-OAI-Request-Id", "oai")
+	if got := FilterUpstreamHeaders(h).Get("X-Request-Id"); got != "oai" {
+		t.Fatal(got)
+	}
+	h.Set("Connection", "X-OAI-Request-Id")
+	if got := FilterUpstreamHeaders(h).Get("X-Request-Id"); got != "openai" {
+		t.Fatal(got)
+	}
+	h.Set("X-Request-Id", "original")
+	if got := FilterUpstreamHeaders(h).Get("X-Request-Id"); got != "original" {
+		t.Fatal(got)
+	}
+	h.Set("Connection", "X-Request-Id")
+	if got := FilterUpstreamHeaders(h).Get("X-Request-Id"); got != "" {
+		t.Fatal(got)
+	}
+}

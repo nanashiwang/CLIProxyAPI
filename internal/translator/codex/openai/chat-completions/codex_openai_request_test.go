@@ -1993,3 +1993,21 @@ func TestConvertOpenAIRequestToCodexParallelToolCalls(t *testing.T) {
 		})
 	}
 }
+
+func TestNullableChatHistoryKeepsMeaningfulTurns(t *testing.T) {
+	src := []byte(`{"reasoning_effort":null,"response_format":null,"messages":[{"role":"developer","content":[{"type":"text","text":null}]},{"role":"assistant","refusal":"declined"},{"role":"user","content":[{"type":"input_text","text":null},{"type":"text","text":" "}]},{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"test","arguments":"{}"}}]},{"role":"assistant","content":""},{"role":"tool","tool_call_id":"c","content":""}]}`)
+	out, err := ConvertOpenAIRequestToCodex("example", src, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := ojson.ParseBytes(out)
+	if v.Get("input.#").Int() != 4 || v.Get("input.0.content.0.refusal").Str != "declined" || v.Get("input.1.content.1.text").Str != " " || v.Get("input.3.call_id").Str != "c" || v.Get("reasoning.effort").Str != "medium" {
+		t.Fatalf("unexpected history %s", out)
+	}
+	for _, messages := range []string{`[{"role":"assistant","content":null}]`, `[{"role":"user","content":[{"type":"text","text":2}]}]`, `[{"role":"user","content":[{"type":"text"}]}]`} {
+		_, err := ConvertOpenAIRequestToCodex("example", []byte(`{"messages":`+messages+`}`), false)
+		if e, ok := err.(invalidChatHistory); !ok || e.StatusCode() != 400 {
+			t.Fatalf("expected request error for %s: %v", messages, err)
+		}
+	}
+}

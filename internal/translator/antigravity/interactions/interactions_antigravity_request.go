@@ -698,9 +698,7 @@ func buildAntigravityFunctionResultPart(step ojson.Result) []byte {
 	} else if id := step.Get("id"); id.Exists() {
 		_ = partDoc.Set("functionResponse.id", id.String())
 	}
-	if result := step.Get("result"); result.Exists() {
-		translatorcommon.SetGeminiFunctionResponseResultDoc(partDoc, "functionResponse.response", result)
-	}
+	translatorcommon.SetGeminiFunctionResponseResultDoc(partDoc, "functionResponse.response", step.Get("result"))
 	return partDoc.Bytes()
 }
 
@@ -990,6 +988,8 @@ func antigravityFunctionDeclarationJSON(decl ojson.Result, functionNameMap map[s
 
 func interactionsNativeAntigravityPart(part ojson.Result) []byte {
 	switch {
+	case part.Get("functionResponse").IsObject():
+		return translatorcommon.NormalizeGeminiFunctionResponsePart(part)
 	case part.Get("text").Exists(), part.Get("functionCall").Exists(), part.Get("functionResponse").Exists():
 		return []byte(part.Raw)
 	case part.Get("inlineData").Exists():

@@ -23,6 +23,7 @@ type TokenResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int64  `json:"expires_in"`
 	TokenType    string `json:"token_type"`
+	Scope        string `json:"scope,omitempty"`
 }
 
 // userInfo represents Google user profile
@@ -402,4 +403,58 @@ func (o *AntigravityAuth) OnboardUser(ctx context.Context, accessToken, tierID s
 	}
 
 	return "", fmt.Errorf("onboard user did not complete after %d attempts", maxAttempts)
+}
+
+func IsStrictAICodeDenialReason(raw string) bool {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "ACCOUNT_SUSPENDED",
+		"SERVICE_SUSPENDED",
+		"USER_SUSPENDED",
+		"ACCOUNT_DISABLED",
+		"USER_DISABLED",
+		"TOS_VIOLATION",
+		"AI_POLICY_REQUIRED",
+		"AI_POLICY_SOFT_BLOCK_BANNER",
+		"AI_POLICY_SOFT_BLOCK_CLI",
+		"VALIDATION_REQUIRED",
+		"UNSUPPORTED_CLIENT",
+		"MONETIZATION_DENIED",
+		"GEMINI_ENTERPRISE_LICENSE_NOT_VALID",
+		"GEMINI_ENTERPRISE_LICENSE_REQUIRED",
+		"INELIGIBLE_ACCOUNT",
+		"INELIGIBLE_BYOM_DOWNGRADE",
+		"ACCOUNT_NOT_ELIGIBLE_FOR_FREE_TIER",
+		"BILLING_DISABLED",
+		"CONSUMER_INVALID",
+		"SERVICE_DISABLED",
+		"API_KEY_INVALID",
+		"INVALID_API_KEY",
+		"ACCESS_TOKEN_EXPIRED",
+		"AUTH_FAILED",
+		"UNAUTHENTICATED",
+		"PREPAID_BALANCE_EXCEEDED",
+		"PREPAID_BALANCE_EXHAUSTED",
+		"INSUFFICIENT_CREDITS",
+		"CREDITS_EXHAUSTED",
+		"INSUFFICIENT_G1_CREDITS_BALANCE",
+		"FREE_TIER_LIMIT_EXCEEDED",
+		"FREE_TIER_LIMIT_EXHAUSTED",
+		"GEMINI_ENTERPRISE_USER_QUOTA_EXCEEDED",
+		"GEMINI_ENTERPRISE_USER_QUOTA_EXHAUSTED",
+		"PROJECT_DISABLED",
+		"USER_SPEND_CAP_EXCEEDED",
+		"USER_SPEND_CAP_EXHAUSTED",
+		"PROJECT_SPEND_CAP_EXCEEDED",
+		"PROJECT_SPEND_CAP_EXHAUSTED",
+		"BILLING_ACCOUNT_SPEND_CAP_EXCEEDED",
+		"BILLING_ACCOUNT_SPEND_CAP_EXHAUSTED",
+		"BILLING_ACCOUNT_SPEND_LIMIT_EXCEEDED",
+		"BILLING_ACCOUNT_SPEND_LIMIT_EXHAUSTED",
+		"SECURITY_POLICY_VIOLATED",
+		"ACCOUNT_STATE_INVALID",
+		"USER_PROJECT_DENIED":
+		return true
+	default:
+		return false
+	}
 }

@@ -788,6 +788,108 @@
       "validation": [
         "Go wire tests for full and incremental turns, isolated callers, changed prefixes, model and connection changes, and missing terminal output."
       ]
+    },
+    {
+      "id": "credential-plan-badges",
+      "title": "Show known subscriptions on compact credential cards",
+      "status": "adapted",
+      "source_commit": "3c560b9276d5103ee3f08dbf3560d341de415876",
+      "adapted_commit": "3c560b9276d5103ee3f08dbf3560d341de415876",
+      "watch_paths": [
+        "frontend/src/views/**/account*/**"
+      ],
+      "local_areas": [
+        "Cli-Proxy-API-Management-Center/src/features/authFiles",
+        "Cli-Proxy-API-Management-Center/src/features/quota/providers/codex"
+      ],
+      "validation": [
+        "Use current quota-store identity and shared localization; omit unknown plans."
+      ]
+    },
+    {
+      "id": "dashboard-metric-updates",
+      "title": "Animate changes in dashboard metric values",
+      "status": "adapted",
+      "source_commit": "b5e691c63dc369e29083033ad60e164a43941d1d",
+      "adapted_commit": "b5e691c63dc369e29083033ad60e164a43941d1d",
+      "watch_paths": [
+        "frontend/src/components/AnimatedMetricValue.vue",
+        "frontend/src/views/dashboard/**"
+      ],
+      "local_areas": [
+        "Cli-Proxy-API-Management-Center/src/features/dashboard",
+        "Cli-Proxy-API-Management-Center/src/hooks/motion.ts"
+      ],
+      "validation": [
+        "Frontend verify, including reduced-motion-aware counter and nullable metrics."
+      ]
+    },
+    {
+      "id": "google-structured-denials",
+      "title": "Honor structured Google denials on the existing Antigravity route",
+      "status": "adapted",
+      "source_commit": "dd234c361986abfce47d876b5dd663e7912700e1",
+      "adapted_commit": "dd234c361986abfce47d876b5dd663e7912700e1",
+      "watch_paths": [
+        "backend/crates/providers/antigravity/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/runtime/executor",
+        "CLIProxyAPI/internal/auth/antigravity"
+      ],
+      "validation": [
+        "Regression fixtures for structured, legacy, unrelated and mixed-status errors."
+      ]
+    },
+    {
+      "id": "chat-nullable-codex-history",
+      "title": "Retain meaningful Chat history and nullable fields during Codex translation",
+      "status": "adapted",
+      "source_commit": "cffb6b35d2f681391272889c4e16d8d416af0ecb",
+      "adapted_commit": "cffb6b35d2f681391272889c4e16d8d416af0ecb",
+      "watch_paths": [
+        "backend/crates/gateway-protocol/src/chat_completions/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/internal/translator/codex/openai/chat-completions"
+      ],
+      "validation": [
+        "Translator tests for empty history, tool linkage, whitespace, invalid text and refusals."
+      ]
+    },
+    {
+      "id": "current-request-header-aliases",
+      "title": "Resolve request-ID header aliases on authorized response-header forwarding",
+      "status": "adapted",
+      "source_commit": "e4f6e1d4e31b0b9828aec7f6a48db1a002b670db",
+      "adapted_commit": "e4f6e1d4e31b0b9828aec7f6a48db1a002b670db",
+      "watch_paths": [
+        "backend/crates/gateway-protocol/**",
+        "backend/crates/gateway-api/**"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/sdk/api/handlers"
+      ],
+      "validation": [
+        "Header priority and connection-scoped exclusions; local trace identity stays separate."
+      ]
+    },
+    {
+      "id": "credential-worker-shutdown",
+      "title": "Stop scheduling credential refresh work on cancellation",
+      "status": "adapted",
+      "source_commit": "2d0a52096a82d827c36e4a23666f5fc13b39d478",
+      "adapted_commit": "2d0a52096a82d827c36e4a23666f5fc13b39d478",
+      "watch_paths": [
+        "backend/crates/gateway-host/src/workers.rs",
+        "backend/crates/providers/**/workers.rs"
+      ],
+      "local_areas": [
+        "CLIProxyAPI/sdk/cliproxy/auth/auto_refresh_loop.go"
+      ],
+      "validation": [
+        "Queue reservation cleanup and epoch checks remain in the existing refresh loop."
+      ]
     }
   ],
   "review_notes": [

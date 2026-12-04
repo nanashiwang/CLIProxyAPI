@@ -321,3 +321,14 @@ func TestBuildAntigravityAuthNilCheck(t *testing.T) {
 		t.Fatal("expected nil return for nil token response")
 	}
 }
+
+func TestBuildAntigravityAuthStoresOnlyGrantedScope(t *testing.T) {
+	token := &auth.AntigravityTokenResponse{AccessToken: "observed", Scope: "  profile email  "}
+	if got := auth.BuildAntigravityAuth(token, "", "").Metadata["scope"]; got != "profile email" {
+		t.Fatal(got)
+	}
+	token.Scope = ""
+	if _, ok := auth.BuildAntigravityAuth(token, "", "").Metadata["scope"]; ok {
+		t.Fatal("invented OAuth scope")
+	}
+}

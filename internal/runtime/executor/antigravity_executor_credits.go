@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/auth/antigravity"
 	"io"
 	"math/rand"
 	"net/http"
@@ -408,8 +409,18 @@ func newAntigravityStatusErr(statusCode int, body []byte) statusErr {
 		if retryAfter, parseErr := helps.ParseRetryDelay(body); parseErr == nil && retryAfter != nil {
 			err.retryAfter = retryAfter
 		}
-	} else if statusCode == http.StatusForbidden {
-		if violation := parseAntigravityTOSViolation(body); violation != nil {
+	} else if statusCode == http.StatusForbidden || statusCode == http.StatusUnauthorized {
+		antigravity.VisitGoogleRPCErrorInfo(body, func(info antigravity.GoogleRPCErrorInfo) {
+			if statusCode == http.StatusUnauthorized && (info.Reason == "ACCESS_TOKEN_EXPIRED" || info.Reason == "UNAUTHENTICATED" || info.Reason == "AUTH_FAILED") {
+				return
+			}
+			if antigravity.IsStrictAICodeDenialReason(info.Reason) {
+				err.noMoreRetry = true
+				err.stopRetry = true
+			}
+		})
+		if violation := parseAntigravityTOSViolationForStatus(statusCode, body); violation != nil {
+			err.stopRetry = true
 			err.tosViolation = true
 			err.credentialScoped = true
 			err.tosAppealURL = violation.AppealURL
@@ -426,7 +437,7 @@ func newAntigravityStatusErr(statusCode int, body []byte) statusErr {
 // (tos_violation code + Error.Metadata) through the conductor, since the
 // executor only sees a cloned auth. It is a no-op for non-TOS errors.
 func (e *AntigravityExecutor) applyAntigravityTOSState(cfg *config.Config, auth *cliproxyauth.Auth, body []byte) {
-	violation := parseAntigravityTOSViolation(body)
+	violation := parseAntigravityTOSViolationForStatus(http.StatusForbidden, body)
 	if violation == nil || auth == nil {
 		return
 	}
@@ -986,4 +997,24 @@ func redactTOSAppealURL(raw string) string {
 		trimmed = trimmed[:idx]
 	}
 	return trimmed
+}
+
+func parseAntigravityTOSViolationForStatus(statusCode int, body []byte) *antigravityTOSViolation {
+	if statusCode != http.StatusForbidden {
+		return nil
+	}
+	if violation := parseAntigravityTOSViolation(body); violation != nil {
+		return violation
+	}
+	var violation *antigravityTOSViolation
+	antigravity.VisitGoogleRPCErrorInfo(body, func(info antigravity.GoogleRPCErrorInfo) {
+		if info.Untyped || info.Reason != "TOS_VIOLATION" || violation != nil {
+			return
+		}
+		violation = &antigravityTOSViolation{
+			AppealURL:     strings.Clone(strings.TrimSpace(info.Metadata.Get("appeal_url").Str)),
+			AppealURLText: strings.Clone(strings.TrimSpace(info.Metadata.Get("appeal_url_link_text").Str)),
+		}
+	})
+	return violation
 }

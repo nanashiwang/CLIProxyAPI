@@ -4829,3 +4829,29 @@ func boundOrdinaryQuotaCooldowns(auth *Auth, now time.Time) {
 		bound(state)
 	}
 }
+
+const (
+	antigravityTOSDisabledReasonKey = "disabled_reason"
+	antigravityTOSDisabledReason    = "TOS_VIOLATION"
+	antigravityTOSViolationMetaKey  = "tos_violation"
+	antigravityTOSAppealURLMetaKey  = "tos_appeal_url"
+	antigravityTOSAppealTextMetaKey = "tos_appeal_url_text"
+)
+
+func clearTOSViolationMetadata(auth *Auth) bool {
+	if auth == nil || auth.Metadata == nil {
+		return false
+	}
+	changed := false
+	if strings.EqualFold(authMetadataString(auth, antigravityTOSDisabledReasonKey), antigravityTOSDisabledReason) {
+		delete(auth.Metadata, antigravityTOSDisabledReasonKey)
+		changed = true
+	}
+	for _, key := range []string{antigravityTOSViolationMetaKey, antigravityTOSAppealURLMetaKey, antigravityTOSAppealTextMetaKey} {
+		if _, exists := auth.Metadata[key]; exists {
+			delete(auth.Metadata, key)
+			changed = true
+		}
+	}
+	return changed
+}

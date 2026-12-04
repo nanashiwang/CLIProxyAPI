@@ -135,3 +135,12 @@ python3 .github/scripts/codex-proxy-usage-monitor.py --output-dir /tmp/cpa-codex
 ## Codex 长对话增量传输
 
 参考 [d185a639](https://github.com/zyycn/codex-proxy-rs/commit/d185a639a98a57328d0e623d8c0284bc8293c7c1)。在启用 WebSocket 的凭证上，可设置 `upstream.codex.sse-websocket-continuation: true`。经过认证且带有 Session-Id 或 Session_id 的 Responses SSE 请求可以复用账号选定后的连接。只有同一连接上已完成的输出和下一轮请求前缀一致才传增量。连接池忙、无会话标识或启用了自定义载荷规则时走既有 HTTP 路径。
+
+## 2026-12-03 北京时间窗口
+
+[直接上游的主线差异](https://github.com/router-for-me/CLIProxyAPI/compare/1c0d1cd5f...46e5c9f33)含 40 条提交，并发布了 v8.1.13。Rust 项目有 21 条提交和两个候选版本。CLIProxyApp 当天没有主线提交或正式发布。监控报告对应 [Actions 运行 47254875166](https://github.com/nanashiwang/CLIProxyAPI/actions/runs/47254875166)。
+
+- 直接上游的 Kimi 终止帧、插件首字延迟、Codex 本地计数、工具结果格式、Fable 结构化输出、限流等待时间、凭证文件名和刷新后保留冷却已接入 CPA。Antigravity 序列化时规范推理等级，用户的最终载荷规则仍可覆盖。原生 OAuth 登录记录供应商实际授予的 scope。
+- Rust 参考项目的账号套餐、仪表盘指标变化、结构化拒绝、当前请求 ID、空历史与可空文本、后台任务退出分别接入现有 Go/React 入口。细分来源见跟踪 JSON。保留 CPA 的请求 ID 与外部请求 ID 间的区别。UI 套餐取决于当前账号已有的元数据。
+- 401 计数与流式首帧前的重试由 CPA 调度器完成，它拥有凭证持久化、租约及投递状态。Home 模式遵从控制面的授权。既有 SSE 前缀复用会在匹配最终载荷后生效。管理界面的版本与模型更新已有独立加载状态；账号列表显示的是请求计数。
+- 上游 Home LCP 路由授权及 Decisions/Copilot 调度依赖本版本没有的控制面契约。AICode 客户端配置、许可证探测和跨账号付费回退属于另一条接入路径。Rust 的 Fast 策略、桶预热与服务重启分别依赖其路由配置、桶状态和进程监督器。CPA 的节点进程由 systemd 或容器宿主管理，这些功能未登记为已适配。

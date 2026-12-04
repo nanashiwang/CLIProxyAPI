@@ -1732,3 +1732,22 @@ func normaliseUnix(raw int64) time.Time {
 	}
 	return time.Unix(raw, 0)
 }
+
+func cloneMetadataValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return cloneMetadataMap(typed)
+	case []string:
+		s := make([]string, len(typed))
+		copy(s, typed)
+		return s
+	case []any:
+		s := make([]any, len(typed))
+		for i, item := range typed {
+			s[i] = cloneMetadataValue(item)
+		}
+		return s
+	default:
+		return value
+	}
+}

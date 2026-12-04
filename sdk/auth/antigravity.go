@@ -200,6 +200,7 @@ waitForCallback:
 		RefreshToken: tokenResp.RefreshToken,
 		ExpiresIn:    tokenResp.ExpiresIn,
 		TokenType:    tokenResp.TokenType,
+		Scope:        tokenResp.Scope,
 	}, email, projectID), nil
 }
 
@@ -266,6 +267,7 @@ type AntigravityTokenResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int64  `json:"expires_in"`
 	TokenType    string `json:"token_type"`
+	Scope        string `json:"scope,omitempty"`
 }
 
 // AntigravityDefaultCallbackURI returns the default loopback redirect URI for Antigravity OAuth.
@@ -315,6 +317,7 @@ func ExchangeAntigravityCode(ctx context.Context, code, redirectURI string, http
 		RefreshToken: tokenResp.RefreshToken,
 		ExpiresIn:    tokenResp.ExpiresIn,
 		TokenType:    tokenResp.TokenType,
+		Scope:        tokenResp.Scope,
 	}, nil
 }
 
@@ -339,6 +342,9 @@ func BuildAntigravityAuth(tokenResp *AntigravityTokenResponse, email, projectID 
 		"expired":       now.Add(time.Duration(tokenResp.ExpiresIn) * time.Second).Format(time.RFC3339),
 	}
 	email = strings.TrimSpace(email)
+	if scope := strings.TrimSpace(tokenResp.Scope); scope != "" {
+		metadata["scope"] = scope
+	}
 	if email != "" {
 		metadata["email"] = email
 	}

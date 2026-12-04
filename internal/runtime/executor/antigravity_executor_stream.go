@@ -343,7 +343,9 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 			emitTranslatedPayload := func(p []byte) bool {
 				// Filter usage metadata for all models after block classification
 				// so only the terminal chunk retains client-visible usage statistics.
-				p = helps.JSONPayload(helps.FilterSSEUsageMetadata(append([]byte("data: "), p...)))
+				if e.cfg == nil || !e.cfg.Antigravity.PreserveStreamUsageMetadata {
+					p = helps.JSONPayload(helps.FilterSSEUsageMetadata(append([]byte("data: "), p...)))
+				}
 				if len(p) == 0 {
 					return true
 				}
@@ -409,7 +411,7 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 				return !helps.StopApplyPatchStream(ctx, param, reporter, out, statusErr{code: http.StatusBadGateway, msg: helps.ApplyPatchUpstreamErrorMessage})
 			}
 			processPayload := func(p []byte) bool {
-				shells, action, finishReason := zeroOutputGuard.Observe(p)
+				shells, action, finishReason := zeroOutputGuard.ObserveWithEarlyUsage(p, e.cfg != nil && e.cfg.Antigravity.PreserveStreamUsageMetadata)
 				switch action {
 				case helps.GeminiZeroOutputContinue:
 					return true
@@ -526,7 +528,10 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 				return
 			default:
 				for _, shell := range shells {
-					shellFiltered := helps.JSONPayload(helps.FilterSSEUsageMetadata(append([]byte("data: "), shell...)))
+					shellFiltered := shell
+					if e.cfg == nil || !e.cfg.Antigravity.PreserveStreamUsageMetadata {
+						shellFiltered = helps.JSONPayload(helps.FilterSSEUsageMetadata(append([]byte("data: "), shell...)))
+					}
 					if len(shellFiltered) == 0 {
 						continue
 					}

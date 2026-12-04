@@ -149,8 +149,12 @@ func InspectGeminiZeroOutputPayload(payload []byte, allowResponseWrapper bool) G
 	}
 
 	for _, cand := range candList {
-		if fr := strings.TrimSpace(cand.Get("finishReason").String()); fr != "" && out.FinishReason == "" {
-			out.FinishReason = strings.Clone(fr)
+		if out.FinishReason == "" {
+			if fr := strings.TrimSpace(cand.Get("finishReason").String()); fr != "" {
+				out.FinishReason = strings.Clone(fr)
+			} else if frSnake := strings.TrimSpace(cand.Get("finish_reason").String()); frSnake != "" {
+				out.FinishReason = strings.Clone(frSnake)
+			}
 		}
 		if chunks := cand.Get("groundingMetadata.groundingChunks"); chunks.IsArray() && len(chunks.Array()) > 0 {
 			out.HasVisibleOutput = true
@@ -200,6 +204,7 @@ type GeminiZeroOutputStreamGuard struct {
 	responseFormat       sdktranslator.Format
 	pendingShells        [][]byte
 	sawCandidateShell    bool
+	sawMeaningfulOutput  bool
 	sawVisibleOutput     bool
 	emittedToOut         bool
 	abnormalFinishReason string
@@ -254,6 +259,30 @@ func (g *GeminiZeroOutputStreamGuard) postCommitErrorAction() GeminiZeroOutputSt
 // Observe inspects a raw upstream payload (before usage-metadata filtering) and decides
 // whether to buffer, flush/emit, or abort with a zero-output failure.
 func (g *GeminiZeroOutputStreamGuard) Observe(rawPayload []byte) ([][]byte, GeminiZeroOutputStreamAction, string) {
+	return g.ObserveWithEarlyUsage(rawPayload, false)
+}
+
+// Finalize resolves any pending abnormal termination or buffered shell frames at upstream EOF.
+func (g *GeminiZeroOutputStreamGuard) Finalize() ([][]byte, GeminiZeroOutputStreamAction, string) {
+	if g == nil {
+		return nil, GeminiZeroOutputEmit, ""
+	}
+	if g.abnormalFinishReason != "" {
+		return nil, g.postCommitErrorAction(), g.abnormalFinishReason
+	}
+	if g.sawCandidateShell && !g.sawMeaningfulOutput {
+		g.pendingShells = nil
+		return nil, GeminiZeroOutputFailNow, ""
+	}
+	if len(g.pendingShells) > 0 {
+		flush := g.pendingShells
+		g.pendingShells = nil
+		return flush, GeminiZeroOutputEmit, ""
+	}
+	return nil, GeminiZeroOutputEmit, ""
+}
+
+func (g *GeminiZeroOutputStreamGuard) ObserveWithEarlyUsage(rawPayload []byte, allowEarlyUsage bool) ([][]byte, GeminiZeroOutputStreamAction, string) {
 	if g == nil {
 		return nil, GeminiZeroOutputEmit, ""
 	}
@@ -279,10 +308,13 @@ func (g *GeminiZeroOutputStreamGuard) Observe(rawPayload []byte) ([][]byte, Gemi
 		return nil, GeminiZeroOutputContinue, g.abnormalFinishReason
 	}
 
-	if !g.emittedToOut && insp.FinishReason == "" && !insp.HasVisibleOutput && !insp.HasThoughtOutput && !insp.HasPromptBlock {
-		if insp.HasCandidate || insp.HasUsageMetadata {
-			g.sawCandidateShell = true
-		}
+	if insp.HasVisibleOutput || insp.HasThoughtOutput || insp.HasPromptBlock || insp.FinishReason != "" {
+		g.sawMeaningfulOutput = true
+	} else if insp.HasCandidate || insp.HasUsageMetadata {
+		g.sawCandidateShell = true
+	}
+
+	if !(allowEarlyUsage && insp.HasUsageMetadata) && !g.emittedToOut && insp.FinishReason == "" && !insp.HasVisibleOutput && !insp.HasThoughtOutput && !insp.HasPromptBlock {
 		g.pendingShells = append(g.pendingShells, bytes.Clone(rawPayload))
 		return nil, GeminiZeroOutputContinue, ""
 	}
@@ -293,24 +325,4 @@ func (g *GeminiZeroOutputStreamGuard) Observe(rawPayload []byte) ([][]byte, Gemi
 		g.pendingShells = nil
 	}
 	return flush, GeminiZeroOutputEmit, ""
-}
-
-// Finalize resolves any pending abnormal termination or buffered shell frames at upstream EOF.
-func (g *GeminiZeroOutputStreamGuard) Finalize() ([][]byte, GeminiZeroOutputStreamAction, string) {
-	if g == nil {
-		return nil, GeminiZeroOutputEmit, ""
-	}
-	if g.abnormalFinishReason != "" {
-		return nil, g.postCommitErrorAction(), g.abnormalFinishReason
-	}
-	if len(g.pendingShells) > 0 {
-		if !g.emittedToOut && g.sawCandidateShell {
-			g.pendingShells = nil
-			return nil, GeminiZeroOutputFailNow, ""
-		}
-		flush := g.pendingShells
-		g.pendingShells = nil
-		return flush, GeminiZeroOutputEmit, ""
-	}
-	return nil, GeminiZeroOutputEmit, ""
 }

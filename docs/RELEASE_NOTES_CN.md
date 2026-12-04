@@ -1,7 +1,5 @@
-- 修复 AI Studio 中继断开后的用量漏记，保留已收到的 Token 和回报模型。修复 Kimi Responses 缺少终态时误判成功，以及 OpenAI 转 Claude 因中间用量块提前结束输出。
-- 调度插件可返回明确的错误状态、错误体和重试等待。Responses WebSocket 遇到终态过载时发送错误帧并使用 1013 关闭。
-- Antigravity 额度回退优先选择已绑定且仍有资格的账号。Devin 可按模型执行额度冷却。Claude OAuth 凭证在 v8 提供套餐字段，自定义 Claude 端点的本地计数支持 system 消息。
-- Gemini 和 Antigravity Interactions 保留上游响应 ID，区分工具等待、截断和失败。修复会话前缀匹配对工具内容、签名和长系统提示的处理。
-- 可选启用 Codex Responses SSE 的跨轮连接复用。近期已完成的对话前缀完全匹配时只发送新增输入，减少长会话重复上传。
-- 修复 WebSocket 客户端已收到响应首帧、随后却只看到断连的竞态。上游返回 429 时可收到限流详情，写入持续阻塞时连接仍会释放。
-- 修复 FreeBSD amd64 发布构建下载系统库时超时的问题。构建分段下载固定版本归档，解包前仍校验完整文件的 SHA‑256。
+- 修复 Kimi 流提前结束、部分插件首字延迟失真，以及 Antigravity 开启提前返回用量时空输出被判定为成功的问题。
+- 改善 Codex 的 GPT-6 本地 Token 估算，兼容空历史、工具结果、拒绝消息和可空文本。Gemini 与 Antigravity 的工具返回值保持合法对象，Fable 可使用结构化输出。
+- 凭证刷新保留仍生效的冷却，后台退出时停止安排新的凭证刷新。插件 OAuth 凭证统一保存为 JSON 并识别旧文件。
+- 补全 Claude 和 Google 的限流说明、WebSocket 数值错误码及上游请求 ID。Antigravity 识别结构化策略拒绝并停止重试，OAuth 登录保留实际授权范围。
+- 部署包内置管理界面 v1.28.3-cpa.9，提供账号套餐标签与仪表盘指标更新动效。

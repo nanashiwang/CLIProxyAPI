@@ -1279,6 +1279,7 @@ oauth:
 
     # Antigravity provider behavior.
     antigravity:
+      # preserve-stream-usage-metadata: false  # Forward early usage observations in streaming responses.
       # sensitive-words:              # optional: words to obfuscate with combining grapheme joiners (U+034F) in system instructions
       #   - "API"
       #   - "proxy"

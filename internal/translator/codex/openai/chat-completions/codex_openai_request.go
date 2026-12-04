@@ -57,7 +57,7 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 	}
 
 	// Map reasoning effort
-	if v := root.Get("reasoning_effort"); v.Exists() {
+	if v := root.Get("reasoning_effort"); v.Type == ojson.String && v.Str != "" {
 		_ = outDoc.Set("reasoning.effort", v.Value())
 	} else {
 		_ = outDoc.Set("reasoning.effort", "medium")
@@ -141,6 +141,18 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 		for i := 0; i < len(arr); i++ {
 			m := arr[i]
 			role := m.Get("role").String()
+			content := m.Get("content")
+			if content.IsArray() {
+				for _, part := range content.Array() {
+					switch part.Get("type").Str {
+					case "text", "input_text", "output_text":
+						text := part.Get("text")
+						if text.Type != ojson.String && (text.Type != ojson.Null || !text.Exists()) {
+							return nil, invalidChatHistory("text content must contain a string or null")
+						}
+					}
+				}
+			}
 
 			switch role {
 			case "tool":
@@ -180,10 +192,6 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 				inputItems = append(inputItems, toolOutputDoc.Bytes())
 
 			default:
-				// A new conversational message starts a new tool-call batch.
-				pendingToolCalls = nil
-				ambiguousToolCallIDs = map[string]struct{}{}
-
 				// Handle regular messages
 				msgDoc := ojson.NewDocString(`{}`)
 				_ = msgDoc.Set("type", "message")
@@ -198,7 +206,7 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 				turnSendable := 0
 
 				// Handle regular content
-				c := m.Get("content")
+				c := content
 				if c.Exists() && c.Type == ojson.String && c.String() != "" {
 					turnSendable++
 					// Single string content
@@ -216,14 +224,25 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 						it := items[j]
 						t := it.Get("type").String()
 						switch t {
-						case "text":
+						case "refusal":
+							if role == "assistant" && it.Get("refusal").Type == ojson.String && it.Get("refusal").Str != "" {
+								contentItems = append(contentItems, []byte(it.Raw))
+							}
+						case "text", "input_text", "output_text":
+							text := it.Get("text").String()
+							if role != "user" && text == "" && !it.Get("cache_control").Exists() {
+								continue
+							}
 							partType := "input_text"
 							if role == "assistant" {
 								partType = "output_text"
 							}
 							partDoc := ojson.NewDocString(`{}`)
 							_ = partDoc.Set("type", partType)
-							_ = partDoc.Set("text", it.Get("text").String())
+							_ = partDoc.Set("text", text)
+							if cache := it.Get("cache_control"); cache.IsObject() {
+								_ = partDoc.SetRaw("cache_control", cache.Raw)
+							}
 							contentItems = append(contentItems, partDoc.Bytes())
 							if it.Get("text").String() != "" {
 								turnSendable++
@@ -270,6 +289,18 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 				if role == "user" {
 					drops.EndTurn(turnSendable)
 				}
+
+				if refusal := m.Get("refusal"); role == "assistant" && refusal.Type == ojson.String && refusal.Str != "" {
+					part := ojson.NewDocString(`{"type":"refusal"}`)
+					_ = part.Set("refusal", refusal.Str)
+					contentItems = append(contentItems, part.Bytes())
+				}
+				historyRole := role == "assistant" || role == "system" || role == "developer"
+				if historyRole && len(contentItems) == 0 && !(role == "assistant" && m.Get("tool_calls.#").Int() > 0) {
+					continue
+				}
+				pendingToolCalls = nil
+				ambiguousToolCallIDs = map[string]struct{}{}
 
 				// Don't emit empty assistant messages when only tool_calls
 				// are present — Responses API needs function_call items
@@ -372,12 +403,15 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 			}
 		}
 	}
+	if messages.IsArray() && len(messages.Array()) > 0 && len(inputItems) == 0 && drops.Err() == nil {
+		return nil, invalidChatHistory("messages contain no usable input")
+	}
 	translatorcommon.SetRawArrayItemsDoc(outDoc, "input", inputItems)
 
 	// Map response_format and text settings to Responses API text.format
 	rf := root.Get("response_format")
 	text := root.Get("text")
-	if rf.Exists() {
+	if rf.IsObject() {
 		// Always create text object when response_format provided
 		_ = outDoc.SetRawBytes("text", []byte(`{}`))
 
@@ -392,7 +426,7 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 				if v := js.Get("name"); v.Exists() {
 					_ = outDoc.Set("text.format.name", v.Value())
 				}
-				if v := js.Get("strict"); v.Exists() {
+				if v := js.Get("strict"); v.Type == ojson.True || v.Type == ojson.False {
 					_ = outDoc.Set("text.format.strict", v.Value())
 				}
 				if v := js.Get("schema"); v.Exists() {
@@ -468,7 +502,7 @@ func convertOpenAIRequestToCodex(modelName string, inputRawJSON []byte, stream b
 					if v := fn.Get("parameters"); v.Exists() {
 						_ = itemDoc.SetRawBytes("parameters", []byte(v.Raw))
 					}
-					if v := fn.Get("strict"); v.Exists() {
+					if v := fn.Get("strict"); v.Type == ojson.True || v.Type == ojson.False {
 						_ = itemDoc.Set("strict", v.Value())
 					} else {
 						// Chat Completions defaults strict to false while the Responses API
@@ -832,3 +866,9 @@ func shortenCodexCallIDIfNeeded(id string) string {
 	suffix := "_" + hex.EncodeToString(sum[:8])
 	return id[:limit-len(suffix)] + suffix
 }
+
+type invalidChatHistory string
+
+func (e invalidChatHistory) Error() string       { return string(e) }
+func (invalidChatHistory) StatusCode() int       { return 400 }
+func (invalidChatHistory) IsRequestScoped() bool { return true }

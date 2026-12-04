@@ -79,6 +79,9 @@ func (l *authAutoRefreshLoop) run(ctx context.Context) {
 	}
 
 	defer l.releaseQueuedJobs()
+	if ctx.Err() != nil {
+		return
+	}
 
 	workers := l.concurrency
 	if workers <= 0 {
@@ -238,6 +241,9 @@ func (l *authAutoRefreshLoop) handleDue(ctx context.Context, now time.Time) {
 		log.Debugf("auto-refresh scheduler due auths: %d", len(due))
 	}
 	for _, authID := range due {
+		if ctx.Err() != nil {
+			return
+		}
 		l.handleDueAuth(ctx, now, authID)
 	}
 }

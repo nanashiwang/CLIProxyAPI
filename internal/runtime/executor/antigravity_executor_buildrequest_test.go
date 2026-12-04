@@ -11,6 +11,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
@@ -425,8 +426,8 @@ func TestAntigravityExecutor_Claude55ExplicitThinkingLevelPreserved(t *testing.T
 						}
 					}
 
-					if got := ojson.GetBytes(capturedBody, "request.generationConfig.thinkingConfig.thinkingLevel").String(); got != level {
-						t.Fatalf("thinkingLevel = %q, want %q; body=%s", got, level, capturedBody)
+					if got := ojson.GetBytes(capturedBody, "request.generationConfig.thinkingConfig.thinkingLevel").String(); got != strings.ToUpper(level) {
+						t.Fatalf("thinkingLevel = %q, want %q; body=%s", got, strings.ToUpper(level), capturedBody)
 					}
 					if budget := ojson.GetBytes(capturedBody, "request.generationConfig.thinkingConfig.thinkingBudget"); budget.Exists() {
 						t.Fatalf("thinkingBudget should be absent, got %s; body=%s", budget.Raw, capturedBody)
@@ -624,5 +625,39 @@ func assertSchemaSanitizedAndPropertyPreserved(t *testing.T, params map[string]a
 	}
 	if _, ok := mode["deprecated"]; ok {
 		t.Fatalf("deprecated should be removed from nested schema")
+	}
+}
+
+func TestAntigravityThinkingLevelBeforePayloadRules(t *testing.T) {
+	auth := &cliproxyauth.Auth{Metadata: map[string]any{"project_id": "project-1"}}
+	for _, tc := range []struct{ path, input, want string }{
+		{"request.generation_config.thinking_config.thinking_level", "2", "2"},
+		{"request.generationConfig.thinkingConfig.thinkingLevel", "low", `"LOW"`},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			payload := ojson.NewDocString(`{"request":{"contents":[]}}`)
+			_ = payload.Set(tc.path, tc.input)
+			calls := 0
+			ctx := helps.WithPayloadFinalizer(context.Background(), func(b []byte) []byte {
+				calls++
+				d := ojson.NewDoc(b)
+				if got := d.Get(tc.path).Raw; got != tc.want {
+					t.Fatalf("before payload rules: got %s, want %s", got, tc.want)
+				}
+				_ = d.Set(tc.path, "operator")
+				return d.Bytes()
+			})
+			req, err := (&AntigravityExecutor{}).buildRequest(ctx, auth, "token", "gemini-3.1-pro", payload.Bytes(), false, "", "https://example.com", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(req.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ojson.GetBytesNoCopy(b, tc.path).String(); calls != 1 || got != "operator" {
+				t.Fatalf("calls=%d, final value=%q", calls, got)
+			}
+		})
 	}
 }

@@ -3,6 +3,8 @@ package handlers
 import (
 	"net/http"
 	"strings"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 // gatewayHeaderPrefixes lists header name prefixes injected by known AI gateway
@@ -89,7 +91,24 @@ func FilterUpstreamHeaders(src http.Header) http.Header {
 	if len(dst) == 0 {
 		return nil
 	}
+	if _, blocked := connectionScoped["X-Request-Id"]; !blocked {
+		if id := upstreamRequestID(dst); id != "" && strings.TrimSpace(dst.Get("X-Request-Id")) == "" {
+			dst.Set("X-Request-Id", id)
+		}
+	}
 	return dst
+}
+
+// upstreamRequestID only considers headers from the current upstream attempt.
+func upstreamRequestID(headers http.Header) string {
+	for _, name := range []string{"X-Request-Id", "X-OAI-Request-Id", "X-OpenAI-Request-Id", "X-MS-Request-Id"} {
+		for _, value := range headers.Values(name) {
+			if id := strings.TrimSpace(value); id != "" && httpguts.ValidHeaderFieldValue(id) {
+				return id
+			}
+		}
+	}
+	return ""
 }
 
 func connectionScopedHeaders(src http.Header) map[string]struct{} {
